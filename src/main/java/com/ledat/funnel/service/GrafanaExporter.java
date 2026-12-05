@@ -92,6 +92,7 @@ public final class GrafanaExporter {
                 "t_cohort_day", repository.tableCohortDay(),
                 "t_quit_day", repository.tableQuitDay(),
                 "t_heat", repository.tableHeat(),
+                "t_feature_day", repository.tableFeatureDay(),
                 "tz", String.valueOf(tzOffsetSec),
                 "mysql_host", sanitizeHost(cfg.grafanaMysqlHost()),
                 "grafana_host", sanitizeHost(cfg.grafanaHost())

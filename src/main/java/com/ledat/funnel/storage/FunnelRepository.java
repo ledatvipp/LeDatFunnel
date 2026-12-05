@@ -5,6 +5,7 @@ import com.ledat.funnel.core.FunnelRules;
 import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.model.CohortReport;
 import com.ledat.funnel.model.DurationBucket;
+import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.HeatLayer;
 import com.ledat.funnel.model.PlayerSegment;
 import com.ledat.funnel.model.QuitReasonCode;
@@ -32,6 +33,7 @@ public final class FunnelRepository {
     public static final int KIND_SERVER = 1;
     public static final int KIND_FUNNEL = 2;
     public static final int KIND_WORLD = 3;
+    public static final int KIND_FEATURE = 4;
 
     public record DictEntry(int id, int kind, String name, int flags, String meta) {
     }
@@ -48,15 +50,39 @@ public final class FunnelRepository {
     public record HeatBatchItem(int worldId, int day, int kind, int cx, int cz, long hits) {
     }
 
+    public record FeatureBatchItem(int serverId, int day, int featureId, int segment, Counters.FeatureDelta delta) {
+    }
+
     public record ResolvedBatch(
             List<FunnelBatchItem> funnels,
             List<CohortBatchItem> cohorts,
             List<QuitBatchItem> quits,
-            List<HeatBatchItem> heats
+            List<HeatBatchItem> heats,
+            List<FeatureBatchItem> features
     ) {
-        public boolean isEmpty() {
-            return funnels.isEmpty() && cohorts.isEmpty() && quits.isEmpty() && heats.isEmpty();
+        public ResolvedBatch(
+                List<FunnelBatchItem> funnels,
+                List<CohortBatchItem> cohorts,
+                List<QuitBatchItem> quits,
+                List<HeatBatchItem> heats
+        ) {
+            this(funnels, cohorts, quits, heats, List.of());
         }
+
+        public boolean isEmpty() {
+            return funnels.isEmpty() && cohorts.isEmpty() && quits.isEmpty()
+                    && heats.isEmpty() && features.isEmpty();
+        }
+    }
+
+    public record RawFeatureRow(
+            int featureId,
+            String featureFullName,
+            int kind,
+            String displayName,
+            long uses,
+            long uniqueUsers
+    ) {
     }
 
     public record ChurnQueryResult(
@@ -76,6 +102,7 @@ public final class FunnelRepository {
     private final String tCohortDay;
     private final String tQuitDay;
     private final String tHeat;
+    private final String tFeatureDay;
 
     public FunnelRepository(DatabaseProvider database) {
         this(database, "ledatfunnel");
@@ -88,6 +115,7 @@ public final class FunnelRepository {
         this.tCohortDay = database.tableName(pluginId, "fn_cohort_day");
         this.tQuitDay = database.tableName(pluginId, "fn_quit_day");
         this.tHeat = database.tableName(pluginId, "fn_heat");
+        this.tFeatureDay = database.tableName(pluginId, "fn_feature_day");
     }
 
     public String tableDict() {
@@ -108,6 +136,10 @@ public final class FunnelRepository {
 
     public String tableHeat() {
         return tHeat;
+    }
+
+    public String tableFeatureDay() {
+        return tFeatureDay;
     }
 
     private boolean isSqlite() {
@@ -163,6 +195,14 @@ public final class FunnelRepository {
                             + "cz INTEGER NOT NULL,"
                             + "hits INTEGER NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (world_id, day, kind, cx, cz))");
+                    st.execute("CREATE TABLE IF NOT EXISTS " + tFeatureDay + " ("
+                            + "server_id INTEGER NOT NULL,"
+                            + "day INTEGER NOT NULL,"
+                            + "feature_id INTEGER NOT NULL,"
+                            + "segment INTEGER NOT NULL,"
+                            + "uses INTEGER NOT NULL DEFAULT 0,"
+                            + "unique_users INTEGER NOT NULL DEFAULT 0,"
+                            + "PRIMARY KEY (server_id, day, feature_id, segment))");
                 } else {
                     st.execute("CREATE TABLE IF NOT EXISTS " + tDict + " ("
                             + "id SMALLINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,"
@@ -208,6 +248,14 @@ public final class FunnelRepository {
                             + "cz SMALLINT NOT NULL,"
                             + "hits INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (world_id, day, kind, cx, cz))");
+                    st.execute("CREATE TABLE IF NOT EXISTS " + tFeatureDay + " ("
+                            + "server_id SMALLINT UNSIGNED NOT NULL,"
+                            + "day MEDIUMINT UNSIGNED NOT NULL,"
+                            + "feature_id SMALLINT UNSIGNED NOT NULL,"
+                            + "segment TINYINT UNSIGNED NOT NULL,"
+                            + "uses INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "unique_users INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "PRIMARY KEY (server_id, day, feature_id, segment))");
                 }
             }
         });
@@ -281,6 +329,9 @@ public final class FunnelRepository {
             }
             if (!batch.heats().isEmpty()) {
                 flushHeats(conn, sqlite, batch.heats());
+            }
+            if (!batch.features().isEmpty()) {
+                flushFeatures(conn, sqlite, batch.features());
             }
         });
     }
@@ -383,6 +434,74 @@ public final class FunnelRepository {
             }
             ps.executeBatch();
         }
+    }
+
+    private void flushFeatures(Connection conn, boolean sqlite, List<FeatureBatchItem> items) throws SQLException {
+        String sql = sqlite
+                ? "INSERT INTO " + tFeatureDay + " (server_id, day, feature_id, segment, uses, unique_users) VALUES (?, ?, ?, ?, ?, ?) "
+                + "ON CONFLICT(server_id, day, feature_id, segment) DO UPDATE SET "
+                + "uses = uses + excluded.uses, unique_users = unique_users + excluded.unique_users"
+                : "INSERT INTO " + tFeatureDay + " (server_id, day, feature_id, segment, uses, unique_users) VALUES (?, ?, ?, ?, ?, ?) "
+                + "ON DUPLICATE KEY UPDATE "
+                + "uses = uses + VALUES(uses), unique_users = unique_users + VALUES(unique_users)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (FeatureBatchItem item : items) {
+                ps.setInt(1, item.serverId());
+                ps.setInt(2, item.day());
+                ps.setInt(3, item.featureId());
+                ps.setInt(4, item.segment());
+                ps.setLong(5, item.delta().uses());
+                ps.setLong(6, item.delta().uniqueUsers());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    public CompletableFuture<List<RawFeatureRow>> queryFeatureSummary(
+            Integer serverIdOrNull, int fromDay, int toDay, PlayerSegment segment, FeatureKind kind, int limit) {
+        return database.query("funnel-query-features", conn -> {
+            List<RawFeatureRow> out = new ArrayList<>();
+            StringBuilder sql = new StringBuilder(
+                    "SELECT f.feature_id, d.name, d.flags, d.meta, "
+                    + "SUM(f.uses) AS uses, SUM(f.unique_users) AS uniq "
+                    + "FROM " + tFeatureDay + " f "
+                    + "JOIN " + tDict + " d ON d.id = f.feature_id AND d.kind = " + KIND_FEATURE + " "
+                    + "WHERE f.day BETWEEN ? AND ? AND d.flags = ?");
+            if (serverIdOrNull != null) {
+                sql.append(" AND f.server_id = ?");
+            }
+            if (segment != PlayerSegment.ALL) {
+                sql.append(" AND f.segment = ?");
+            }
+            sql.append(" GROUP BY f.feature_id, d.name, d.flags, d.meta ORDER BY uniq DESC, uses DESC LIMIT ?");
+            try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+                int idx = 1;
+                ps.setInt(idx++, fromDay);
+                ps.setInt(idx++, toDay);
+                ps.setInt(idx++, kind.id());
+                if (serverIdOrNull != null) {
+                    ps.setInt(idx++, serverIdOrNull);
+                }
+                if (segment != PlayerSegment.ALL) {
+                    ps.setInt(idx++, segment.id());
+                }
+                ps.setInt(idx, Math.max(1, limit));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(new RawFeatureRow(
+                                rs.getInt("feature_id"),
+                                rs.getString("name"),
+                                rs.getInt("flags"),
+                                rs.getString("meta"),
+                                rs.getLong("uses"),
+                                rs.getLong("uniq")
+                        ));
+                    }
+                }
+            }
+            return out;
+        });
     }
 
     public CompletableFuture<Map<Integer, FunnelRules.StepAggregate>> queryFunnelAggregates(

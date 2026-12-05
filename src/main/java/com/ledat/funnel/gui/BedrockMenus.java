@@ -4,6 +4,8 @@ import com.ledat.funnel.core.InsightRules;
 import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.model.ChurnReport;
 import com.ledat.funnel.model.CohortReport;
+import com.ledat.funnel.model.FeatureEntry;
+import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.Filter;
 import com.ledat.funnel.model.FunnelReport;
 import com.ledat.funnel.model.HeatLayer;
@@ -87,6 +89,8 @@ public final class BedrockMenus {
                         click -> openFunnelList(click.player()))
                 .button("churn", text(locale, "bedrock.btn-churn", Map.of("total", String.valueOf(churn.totalQuits()))),
                         click -> openChurn(click.player()))
+                .button("features", text(locale, "bedrock.btn-features", Map.of("count", String.valueOf(summary.activeFeatureCount()))),
+                        click -> openFeatures(click.player(), FeatureKind.ADOPTION))
                 .button("heatmap", text(locale, "bedrock.btn-heatmap", Map.of("worlds", String.valueOf(summary.worldCount()))),
                         click -> openHeatmapWorlds(click.player()))
                 .button("filter", text(locale, "bedrock.btn-filter", Map.of()),
@@ -205,6 +209,46 @@ public final class BedrockMenus {
                             .content(Component.text(body.toString()))
                             .button("filter", text(locale, "bedrock.btn-filter", Map.of()),
                                     click -> filterDialog.open(click.player(), this::openChurn))
+                            .button("back", text(locale, "bedrock.btn-back", Map.of()),
+                                    click -> openHub(click.player()))
+                            .open(online);
+                }));
+    }
+
+    public void openFeatures(Player player, FeatureKind kind) {
+        Filter filter = reports.getFilter(player.getUniqueId());
+        reports.loadFeatures(filter, kind, 15).whenComplete((report, error) ->
+                platform.scheduler().scoped(plugin).runOnlinePlayer(player.getUniqueId(), online -> {
+                    if (error != null) {
+                        platform.languages().send(online, plugin, "report.failed", Map.of());
+                        return;
+                    }
+                    String locale = platform.languages().resolveLocale(online);
+                    String kindLabel = platform.languages().plain(plugin, locale, kind.langKey(), Map.of());
+                    StringBuilder body = new StringBuilder(platform.languages().plain(plugin, locale, "bedrock.features-content", Map.of(
+                            "kind", kindLabel,
+                            "uses", String.valueOf(report.totalUses()),
+                            "unique", String.valueOf(report.totalUnique())
+                    )));
+                    int rank = 1;
+                    for (FeatureEntry entry : report.entries()) {
+                        body.append('\n').append(platform.languages().plain(plugin, locale, "bedrock.features-line", Map.of(
+                                "rank", String.valueOf(rank++),
+                                "name", entry.displayName(),
+                                "unique", String.valueOf(entry.uniqueUsers()),
+                                "uses", String.valueOf(entry.uses()),
+                                "pct", InsightRules.formatPct(entry.sharePct())
+                        )));
+                    }
+                    FeatureKind otherKind = kind == FeatureKind.ADOPTION ? FeatureKind.FRICTION : FeatureKind.ADOPTION;
+                    String otherLabel = platform.languages().plain(plugin, locale, otherKind.langKey(), Map.of());
+                    platform.forms().simple(plugin, "funnel:features")
+                            .title(text(locale, "bedrock.features-title", Map.of("kind", kindLabel, "range", filter.rangeDays() + "d")))
+                            .content(Component.text(body.toString()))
+                            .button("toggle", text(locale, "bedrock.btn-features-toggle", Map.of("kind", otherLabel)),
+                                    click -> openFeatures(click.player(), otherKind))
+                            .button("filter", text(locale, "bedrock.btn-filter", Map.of()),
+                                    click -> filterDialog.open(click.player(), p -> openFeatures(p, kind)))
                             .button("back", text(locale, "bedrock.btn-back", Map.of()),
                                     click -> openHub(click.player()))
                             .open(online);

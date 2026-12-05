@@ -1,6 +1,7 @@
 package com.ledat.funnel.listener;
 
 import com.ledat.funnel.service.TrackingService;
+import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -9,7 +10,8 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import java.util.Locale;
 
 /**
- * Captures command usage for the 5-minute onboarding checklist and {@code command} funnel triggers.
+ * Captures command usage for the 5-minute onboarding checklist, {@code command} funnel triggers,
+ * and unknown-command friction signals.
  */
 public final class CommandTriggerListener implements Listener {
 
@@ -26,13 +28,19 @@ public final class CommandTriggerListener implements Listener {
             return;
         }
         int space = message.indexOf(' ');
-        String rawLabel = space < 0 ? message.substring(1) : message.substring(1, space);
-        int colon = rawLabel.indexOf(':');
-        if (colon >= 0 && colon + 1 < rawLabel.length()) {
-            rawLabel = rawLabel.substring(colon + 1);
+        String fullToken = space < 0 ? message.substring(1) : message.substring(1, space);
+        if (fullToken.isBlank()) {
+            return;
         }
-        if (!rawLabel.isBlank()) {
-            tracking.handleCommand(event.getPlayer(), rawLabel.toLowerCase(Locale.ROOT));
+        String lowerFull = fullToken.toLowerCase(Locale.ROOT);
+        int colon = lowerFull.indexOf(':');
+        String shortLabel = (colon >= 0 && colon + 1 < lowerFull.length())
+                ? lowerFull.substring(colon + 1)
+                : lowerFull;
+        if (!shortLabel.isBlank()) {
+            var known = Bukkit.getServer().getCommandMap().getKnownCommands();
+            boolean knownCmd = known.containsKey(lowerFull) || known.containsKey(shortLabel);
+            tracking.handleCommand(event.getPlayer(), shortLabel, !knownCmd);
         }
     }
 }

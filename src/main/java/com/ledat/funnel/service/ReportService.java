@@ -1,5 +1,6 @@
 package com.ledat.funnel.service;
 
+import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.core.FunnelConfig.CompiledConfig;
 import com.ledat.funnel.core.FunnelRules;
 import com.ledat.funnel.core.HeatmapMath;
@@ -7,6 +8,9 @@ import com.ledat.funnel.core.InsightRules;
 import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.model.ChurnReport;
 import com.ledat.funnel.model.DurationBucket;
+import com.ledat.funnel.model.FeatureEntry;
+import com.ledat.funnel.model.FeatureKind;
+import com.ledat.funnel.model.FeatureReport;
 import com.ledat.funnel.model.Filter;
 import com.ledat.funnel.model.FunnelDef;
 import com.ledat.funnel.model.FunnelMode;
@@ -20,6 +24,7 @@ import com.ledat.funnel.model.TriggerType;
 import com.ledat.funnel.storage.FunnelRepository;
 import com.ledat.funnel.storage.FunnelRepository.ChurnQueryResult;
 import com.ledat.funnel.storage.FunnelRepository.DictEntry;
+import com.ledat.funnel.storage.FunnelRepository.RawFeatureRow;
 import com.ledat.funnel.storage.FunnelRepository.RawHotspot;
 import org.bukkit.Material;
 
@@ -47,7 +52,8 @@ public final class ReportService {
             Filter filter,
             ChurnReport churn,
             int funnelCount,
-            int worldCount
+            int worldCount,
+            int activeFeatureCount
     ) {
     }
 
@@ -127,7 +133,8 @@ public final class ReportService {
                 .thenCombine(loadDictionary(), (churn, dict) -> {
                     int funnels = countKindForServer(dict, FunnelRepository.KIND_FUNNEL, filter.serverId());
                     int worlds = countKindForServer(dict, FunnelRepository.KIND_WORLD, filter.serverId());
-                    return new HubSummary(filter, churn, funnels, worlds);
+                    int features = countKindForServer(dict, FunnelRepository.KIND_FEATURE, filter.serverId());
+                    return new HubSummary(filter, churn, funnels, worlds, features);
                 }));
     }
 
@@ -236,6 +243,49 @@ public final class ReportService {
                     .thenCombine(repository.queryHotspots(worldEntry.id(), layer, fromDay, today, limit),
                             (total, rawRows) -> mapHotspots(fullWorldName, cellSize, total, rawRows));
         }));
+    }
+
+    public CompletableFuture<FeatureReport> loadFeatures(Filter filter, FeatureKind kind, int limit) {
+        String key = "features:" + filter.rangeDays() + ":" + filter.serverId() + ":" + filter.segment().id() + ":" + kind.id() + ":" + limit;
+        return cached(key, () -> loadDictionary().thenCompose(dict -> {
+            CompiledConfig cfg = configSupplier.get();
+            Integer serverId = resolveServerId(dict, filter.serverId());
+            if (!"all".equalsIgnoreCase(filter.serverId()) && serverId == null) {
+                return CompletableFuture.completedFuture(new FeatureReport(
+                        filter.rangeDays(), filter.segment(), kind, 0L, 0L, List.of()));
+            }
+            int today = RetentionMath.day(Instant.now().getEpochSecond(), cfg.timezone());
+            int fromDay = today - filter.rangeDays() + 1;
+            return repository.queryFeatureSummary(serverId, fromDay, today, filter.segment(), kind, limit)
+                    .thenApply(rows -> toFeatureReport(filter, kind, rows));
+        }));
+    }
+
+    private static FeatureReport toFeatureReport(Filter filter, FeatureKind kind, List<RawFeatureRow> rows) {
+        long totalUses = 0L;
+        long totalUnique = 0L;
+        for (RawFeatureRow row : rows) {
+            totalUses += row.uses();
+            totalUnique += row.uniqueUsers();
+        }
+        List<FeatureEntry> entries = new ArrayList<>(rows.size());
+        for (RawFeatureRow row : rows) {
+            String shortKey = localName(row.featureFullName());
+            String displayName = (row.displayName() != null && !row.displayName().isBlank())
+                    ? row.displayName()
+                    : FeatureRegistry.defaultDisplayName(shortKey);
+            double sharePct = RetentionMath.percentage(row.uses(), totalUses);
+            entries.add(new FeatureEntry(
+                    row.featureFullName(),
+                    shortKey,
+                    displayName,
+                    FeatureKind.fromId(row.kind()),
+                    row.uses(),
+                    row.uniqueUsers(),
+                    sharePct
+            ));
+        }
+        return new FeatureReport(filter.rangeDays(), filter.segment(), kind, totalUses, totalUnique, entries);
     }
 
     public static List<HotspotEntry> mapHotspots(

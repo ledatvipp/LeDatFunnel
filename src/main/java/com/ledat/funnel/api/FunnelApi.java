@@ -25,4 +25,22 @@ public interface FunnelApi {
      * @return {@code true} if tracked
      */
     boolean isTracked(String funnelKey);
+
+    /**
+     * Records one positive feature usage event (and daily deduplicated unique user) for an online player.
+     *
+     * @param player     online player
+     * @param featureKey short feature key (e.g. {@code dungeon_craft})
+     * @return {@code true} if counted
+     */
+    boolean feature(Player player, String featureKey);
+
+    /**
+     * Records one player friction/error signal (and daily deduplicated unique user) for an online player.
+     *
+     * @param player      online player
+     * @param frictionKey short friction key (e.g. {@code craft_no_mana})
+     * @return {@code true} if counted
+     */
+    boolean friction(Player player, String frictionKey);
 }

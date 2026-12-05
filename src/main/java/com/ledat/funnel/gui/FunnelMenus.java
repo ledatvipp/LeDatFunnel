@@ -5,6 +5,9 @@ import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.model.ChurnReport;
 import com.ledat.funnel.model.CohortReport;
 import com.ledat.funnel.model.DurationBucket;
+import com.ledat.funnel.model.FeatureEntry;
+import com.ledat.funnel.model.FeatureKind;
+import com.ledat.funnel.model.FeatureReport;
 import com.ledat.funnel.model.Filter;
 import com.ledat.funnel.model.FunnelMode;
 import com.ledat.funnel.model.FunnelReport;
@@ -52,6 +55,7 @@ public final class FunnelMenus {
     public static final String LIST = "funnel:list";
     public static final String DETAIL = "funnel:detail";
     public static final String CHURN = "funnel:churn";
+    public static final String FEATURES = "funnel:features";
     public static final String HEATMAP = "funnel:heatmap";
     public static final String HOTSPOTS = "funnel:hotspots";
 
@@ -83,6 +87,7 @@ public final class FunnelMenus {
                 .register(LIST, this::buildList)
                 .register(DETAIL, this::buildDetail)
                 .register(CHURN, this::buildChurn)
+                .register(FEATURES, this::buildFeatures)
                 .register(HEATMAP, this::buildHeatmapWorlds)
                 .register(HOTSPOTS, this::buildHotspots);
         this.items = navigator.items();
@@ -152,6 +157,21 @@ public final class FunnelMenus {
         });
     }
 
+    private void openFeatures(Player player, FeatureKind kind, boolean push) {
+        Filter filter = reports.getFilter(player.getUniqueId());
+        String cacheKey = "features:" + filter.rangeDays() + ":" + filter.serverId()
+                + ":" + filter.segment().id() + ":" + kind.id() + ":28";
+        loadAsyncAndOpen(player, cacheKey, () -> reports.loadFeatures(filter, kind, 28), report -> {
+            MenuView view = MenuView.of(FEATURES, Map.of("kind", kind, "report", report));
+            if (push) {
+                navigator.open(player, view);
+            } else {
+                navigator.back(player);
+                navigator.open(player, view);
+            }
+        });
+    }
+
     private void openHeatmapWorlds(Player player) {
         Filter filter = reports.getFilter(player.getUniqueId());
         String cacheKey = "heatworlds:" + filter.serverId();
@@ -204,6 +224,7 @@ public final class FunnelMenus {
         ChurnReport churn = summary != null ? summary.churn() : null;
         int funnelCount = summary != null ? summary.funnelCount() : tracking.allKnownFunnels().size();
         int worldCount = summary != null ? summary.worldCount() : 0;
+        int featureCount = summary != null ? summary.activeFeatureCount() : 0;
 
         String insightText = churn != null
                 ? resolveInsightPlain(locale, churn.insight())
@@ -226,7 +247,7 @@ public final class FunnelMenus {
                 "d1", d1Pct
         )));
 
-        int[] slots = MenuLayouts.hubSlots(4); // 10, 12, 14, 16
+        int[] slots = MenuLayouts.hubSlots(5); // 10, 11, 13, 15, 16
         gui.button(slots[0], items.fromLang(Material.LADDER, locale, "gui.hub.funnels", Map.of(
                 "count", String.valueOf(funnelCount),
                 "range", rangeLabel,
@@ -239,11 +260,16 @@ public final class FunnelMenus {
                 "moved", movedPct
         )), click -> openChurn(click.player(), true));
 
-        gui.button(slots[2], items.fromLang(Material.FILLED_MAP, locale, "gui.hub.heatmap", Map.of(
+        gui.button(slots[2], items.fromLang(Material.COMPARATOR, locale, "gui.hub.features", Map.of(
+                "count", String.valueOf(featureCount),
+                "hooks", String.valueOf(tracking.activeHookCount())
+        )), click -> openFeatures(click.player(), FeatureKind.ADOPTION, true));
+
+        gui.button(slots[3], items.fromLang(Material.FILLED_MAP, locale, "gui.hub.heatmap", Map.of(
                 "worlds", String.valueOf(worldCount)
         )), click -> openHeatmapWorlds(click.player()));
 
-        gui.button(slots[3], items.fromLang(Material.HOPPER, locale, "gui.hub.filter", Map.of(
+        gui.button(slots[4], items.fromLang(Material.HOPPER, locale, "gui.hub.filter", Map.of(
                 "range", rangeLabel,
                 "server", serverLabel,
                 "segment", platform.languages().plain(plugin, locale, filter.segment().langKey(), Map.of())
@@ -518,6 +544,82 @@ public final class FunnelMenus {
 
         addFilterButton(gui, locale, 4, filter, p -> openChurn(p, false));
         nav.navBar(gui, player, view, 4, 1, () -> helpDialog.open(player));
+        return gui.build();
+    }
+
+    private GuiService.PlatformGui buildFeatures(Player player, MenuView view, MenuNavigator nav) {
+        String locale = platform.languages().resolveLocale(player);
+        Filter filter = reports.getFilter(player.getUniqueId());
+        FeatureKind activeKind = view.get("kind", FeatureKind.class, FeatureKind.ADOPTION);
+        FeatureReport report = view.get("report", FeatureReport.class, null);
+        List<FeatureEntry> entries = report != null ? report.entries() : List.of();
+
+        MenuLayouts.Grid grid = MenuLayouts.grid(28);
+        int totalPages = MenuNavigator.totalPages(entries.size(), grid.pageSize());
+        int page = Math.min(view.page(), totalPages - 1);
+
+        GuiService.PlatformGui.Builder gui = platform.guis().gui(plugin, FEATURES)
+                .title(text(locale, "gui.features.title", Map.of(
+                        "kind", platform.languages().plain(plugin, locale, activeKind.langKey(), Map.of()),
+                        "page", String.valueOf(page + 1),
+                        "pages", String.valueOf(totalPages)
+                )))
+                .size(54)
+                .cancelBottomClicks(true);
+
+        boolean adoptionActive = activeKind == FeatureKind.ADOPTION;
+        ItemStack adoptTab = items.fromLang(Material.EMERALD, locale,
+                adoptionActive ? "gui.features.tab-adoption-active" : "gui.features.tab-adoption", Map.of());
+        if (adoptionActive) {
+            adoptTab.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
+        }
+        gui.button(3, adoptTab, click -> {
+            if (!adoptionActive) {
+                SoundPalette.CLICK.play(platform, plugin, click.player());
+                openFeatures(click.player(), FeatureKind.ADOPTION, false);
+            }
+        });
+
+        boolean frictionActive = activeKind == FeatureKind.FRICTION;
+        ItemStack frictionTab = items.fromLang(Material.REDSTONE, locale,
+                frictionActive ? "gui.features.tab-friction-active" : "gui.features.tab-friction", Map.of());
+        if (frictionActive) {
+            frictionTab.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
+        }
+        gui.button(5, frictionTab, click -> {
+            if (!frictionActive) {
+                SoundPalette.CLICK.play(platform, plugin, click.player());
+                openFeatures(click.player(), FeatureKind.FRICTION, false);
+            }
+        });
+
+        if (entries.isEmpty()) {
+            gui.staticItem(22, items.fromLang(Material.BARRIER, locale, "gui.features.empty", Map.of()));
+        } else {
+            List<ItemStack> cards = new ArrayList<>(entries.size());
+            for (int i = 0; i < entries.size(); i++) {
+                FeatureEntry entry = entries.get(i);
+                Material mat = frictionActive
+                        ? (i < 3 ? Material.REDSTONE_TORCH : Material.PAPER)
+                        : (i == 0 ? Material.NETHER_STAR : (i < 3 ? Material.EMERALD : Material.BOOK));
+                cards.add(items.fromLang(mat, locale, "gui.features.item", Map.of(
+                        "rank", String.valueOf(i + 1),
+                        "name", entry.displayName(),
+                        "key", entry.featureKey(),
+                        "server", ReportService.serverOf(entry.featureFullName()),
+                        "unique", String.valueOf(entry.uniqueUsers()),
+                        "uses", String.valueOf(entry.uses()),
+                        "pct", InsightRules.formatPct(entry.sharePct())
+                )));
+            }
+            gui.page(page);
+            gui.paginated(cards, grid.contentSlots(), click -> {
+                // Read-only analytics item
+            });
+        }
+
+        addFilterButton(gui, locale, 6, filter, p -> openFeatures(p, activeKind, false));
+        nav.navBar(gui, player, view, 6, totalPages, () -> helpDialog.open(player));
         return gui.build();
     }
 

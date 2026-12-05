@@ -206,6 +206,43 @@
       ],
       "title": "Top 20 Hotspots",
       "type": "table"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 34 },
+      "id": 104,
+      "title": "Feature Adoption & Friction",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 35 },
+      "id": 11,
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(NULLIF(fd.meta, ''), fd.name) AS Feature, SUM(f.unique_users) AS Unique_Users, SUM(f.uses) AS Uses FROM {t_feature_day} f JOIN {t_dict} fd ON fd.id = f.feature_id AND fd.kind = 4 JOIN {t_dict} sd ON sd.id = f.server_id AND sd.kind = 1 WHERE ('$server' = '__ALL__' OR sd.name = '$server') AND ($segment = -1 OR f.segment = $segment) AND fd.flags = 0 AND f.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY f.feature_id, fd.name, fd.meta ORDER BY Unique_Users DESC, Uses DESC LIMIT 20",
+          "refId": "A"
+        }
+      ],
+      "title": "Top Adopted Features",
+      "type": "table"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 35 },
+      "id": 12,
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(NULLIF(fd.meta, ''), fd.name) AS Friction_Signal, SUM(f.uses) AS Hits, SUM(f.unique_users) AS Affected_Users FROM {t_feature_day} f JOIN {t_dict} fd ON fd.id = f.feature_id AND fd.kind = 4 JOIN {t_dict} sd ON sd.id = f.server_id AND sd.kind = 1 WHERE ('$server' = '__ALL__' OR sd.name = '$server') AND ($segment = -1 OR f.segment = $segment) AND fd.flags = 1 AND f.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY f.feature_id, fd.name, fd.meta ORDER BY Hits DESC, Affected_Users DESC LIMIT 20",
+          "refId": "A"
+        }
+      ],
+      "title": "Top Friction & Error Signals",
+      "type": "table"
     }
   ],
   "refresh": "1m",
@@ -271,6 +308,6 @@
   },
   "time": { "from": "now-7d", "to": "now" },
   "title": "LeDatFunnel Diagnostics",
-  "uid": "ledatfunnel-v3",
+  "uid": "ledatfunnel-v4",
   "version": 1
 }

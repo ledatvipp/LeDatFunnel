@@ -60,6 +60,14 @@ public final class FunnelConfig {
             int keepHeatDays,
             int keepFunnelDays,
             int keepQuitDays,
+            int keepFeatureDays,
+            boolean featuresEnabled,
+            int maxFeaturesPerDay,
+            boolean trackUnknownCommands,
+            int maxUnknownCommandsPerDay,
+            boolean trackPerNpcFeature,
+            boolean hooksAutoDetect,
+            Map<String, Boolean> hookToggles,
             boolean tutorialEnabled,
             List<String> tutorialInclude,
             List<String> tutorialExclude,
@@ -80,6 +88,20 @@ public final class FunnelConfig {
 
         public String fullWorldName(String worldName) {
             return serverId + ":" + worldName;
+        }
+
+        public String fullFeatureName(String featureKey) {
+            return serverId + ":" + featureKey;
+        }
+
+        public boolean isHookEnabled(String hookId) {
+            if (!hooksAutoDetect) {
+                return false;
+            }
+            if (hookId == null || hookToggles == null) {
+                return true;
+            }
+            return hookToggles.getOrDefault(hookId.toLowerCase(Locale.ROOT), true);
         }
     }
 
@@ -171,6 +193,24 @@ public final class FunnelConfig {
         int keepHeatDays = clampInt(yaml.getInt("maintenance.keep-heat-days", 14), 1, 365, "config.yml > maintenance.keep-heat-days", warnings);
         int keepFunnelDays = clampInt(yaml.getInt("maintenance.keep-funnel-days", 365), 7, 3650, "config.yml > maintenance.keep-funnel-days", warnings);
         int keepQuitDays = clampInt(yaml.getInt("maintenance.keep-quit-days", 365), 7, 3650, "config.yml > maintenance.keep-quit-days", warnings);
+        int keepFeatureDays = clampInt(yaml.getInt("maintenance.keep-feature-days", 180), 7, 3650, "config.yml > maintenance.keep-feature-days", warnings);
+
+        boolean featuresEnabled = yaml.getBoolean("features.enabled", true);
+        int maxFeaturesPerDay = clampInt(yaml.getInt("features.max-per-day", 64), 8, 256, "config.yml > features.max-per-day", warnings);
+        boolean trackUnknownCommands = yaml.getBoolean("features.track-unknown-commands", true);
+        int maxUnknownCommandsPerDay = clampInt(yaml.getInt("features.max-unknown-commands-per-day", 16), 0, 64, "config.yml > features.max-unknown-commands-per-day", warnings);
+        boolean trackPerNpcFeature = yaml.getBoolean("features.track-per-npc", false);
+
+        boolean hooksAutoDetect = yaml.getBoolean("hooks.auto-detect", true);
+        Map<String, Boolean> hookToggles = new HashMap<>();
+        ConfigurationSection hooksSec = yaml.getConfigurationSection("hooks");
+        if (hooksSec != null) {
+            for (String hookKey : hooksSec.getKeys(false)) {
+                if (!"auto-detect".equals(hookKey)) {
+                    hookToggles.put(hookKey.toLowerCase(Locale.ROOT), hooksSec.getBoolean(hookKey, true));
+                }
+            }
+        }
 
         boolean tutorialEnabled = yaml.getBoolean("turtle-tutorial.enabled", true);
         List<String> tutorialInclude = List.copyOf(yaml.getStringList("turtle-tutorial.include"));
@@ -214,6 +254,14 @@ public final class FunnelConfig {
                 keepHeatDays,
                 keepFunnelDays,
                 keepQuitDays,
+                keepFeatureDays,
+                featuresEnabled,
+                maxFeaturesPerDay,
+                trackUnknownCommands,
+                maxUnknownCommandsPerDay,
+                trackPerNpcFeature,
+                hooksAutoDetect,
+                Collections.unmodifiableMap(hookToggles),
                 tutorialEnabled,
                 tutorialInclude,
                 tutorialExclude,
@@ -324,7 +372,8 @@ public final class FunnelConfig {
                     stepFailed = true;
                     continue;
                 }
-                stepByIndex.put(stepNum, new StepDef(stepNum, stepName, trigger, world, commands, minutes));
+                String npcName = stepSec.getString("npc", "");
+                stepByIndex.put(stepNum, new StepDef(stepNum, stepName, trigger, world, commands, minutes, npcName));
             }
             if (firstJoinCount > 1) {
                 errors.add("config.yml > funnels." + key + ": at most one step may use trigger first-join");

@@ -15,7 +15,8 @@ public enum TriggerType {
     MOB_KILL,
     PLAYER_KILL,
     DEATH,
-    PLAYTIME_REACHED;
+    PLAYTIME_REACHED,
+    NPC_INTERACT;
 
     public static TriggerType fromConfig(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -32,6 +33,7 @@ public enum TriggerType {
             case "player-kill" -> PLAYER_KILL;
             case "death" -> DEATH;
             case "playtime-reached" -> PLAYTIME_REACHED;
+            case "npc-interact" -> NPC_INTERACT;
             default -> throw new IllegalArgumentException("Unknown trigger: " + raw);
         };
     }

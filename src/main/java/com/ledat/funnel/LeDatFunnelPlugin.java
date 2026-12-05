@@ -3,14 +3,16 @@ package com.ledat.funnel;
 import com.ledat.funnel.api.FunnelApi;
 import com.ledat.funnel.command.FunnelCommand;
 import com.ledat.funnel.core.Counters;
+import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.core.FunnelConfig;
 import com.ledat.funnel.core.FunnelConfig.CompileResult;
 import com.ledat.funnel.core.FunnelConfig.CompiledConfig;
 import com.ledat.funnel.gui.FunnelMenus;
+import com.ledat.funnel.hook.HookManager;
 import com.ledat.funnel.listener.CommandTriggerListener;
 import com.ledat.funnel.listener.GameplayTriggerListener;
 import com.ledat.funnel.listener.SessionListener;
-import com.ledat.funnel.listener.TutorialHook;
+import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.service.FlushService;
 import com.ledat.funnel.service.GrafanaExporter;
 import com.ledat.funnel.service.MaintenanceService;
@@ -33,7 +35,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
 
-    private static final int CONFIG_VERSION = 1;
+    private static final int CONFIG_VERSION = 2;
 
     private LeDatPlatformApi platform;
     private TrackingService trackingService;
@@ -69,7 +71,7 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         }
 
         CompiledConfig cfg = compiled.config();
-        Counters counters = new Counters(cfg.maxCellsPerWorldPerDay());
+        Counters counters = new Counters(cfg.maxCellsPerWorldPerDay(), cfg.maxFeaturesPerDay(), cfg.maxUnknownCommandsPerDay());
         FunnelRepository repository = new FunnelRepository(platform.database());
         trackingService = new TrackingService(this, cfg, counters);
         flushService = new FlushService(this, trackingService, repository);
@@ -77,6 +79,10 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         ReportService reportService = new ReportService(trackingService, repository);
         funnelMenus = new FunnelMenus(this, platform, trackingService, reportService);
         GrafanaExporter grafanaExporter = new GrafanaExporter(this, platform, trackingService, repository);
+
+        HookManager hookManager = new HookManager(this, platform, trackingService);
+        trackingService.setHookManager(hookManager);
+        hookManager.installAll();
 
         repository.migrate()
                 .thenCompose(ignored -> flushService.initDictionary())
@@ -96,12 +102,8 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         pm.registerEvents(new SessionListener(trackingService, reportService), this);
         pm.registerEvents(new GameplayTriggerListener(trackingService), this);
         pm.registerEvents(new CommandTriggerListener(trackingService), this);
-        if (pm.isPluginEnabled("TurtleTutorial")) {
-            pm.registerEvents(new TutorialHook(this, trackingService), this);
-            getLogger().info("Hooked TurtleTutorial for automatic onboarding funnel tracking.");
-        }
 
-        new FunnelCommand(this, platform, trackingService, flushService, repository, reportService, funnelMenus, grafanaExporter).register();
+        new FunnelCommand(this, platform, trackingService, flushService, repository, reportService, funnelMenus, grafanaExporter, hookManager).register();
         Bukkit.getServicesManager().register(FunnelApi.class, this, this, ServicePriority.Normal);
 
         LeDatScheduler.ScopedScheduler scheduler = platform.scheduler().scoped(this);
@@ -161,5 +163,24 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
     @Override
     public boolean isTracked(String funnelKey) {
         return trackingService != null && funnelKey != null && trackingService.isTrackedFunnel(funnelKey);
+    }
+
+    @Override
+    public boolean feature(Player player, String featureKey) {
+        if (trackingService == null || player == null || featureKey == null) {
+            return false;
+        }
+        return trackingService.recordFeature(
+                player, featureKey, FeatureKind.ADOPTION, FeatureRegistry.defaultDisplayName(featureKey));
+    }
+
+    @Override
+    public boolean friction(Player player, String frictionKey) {
+        if (trackingService == null || player == null || frictionKey == null) {
+            return false;
+        }
+        String normalized = frictionKey.startsWith("friction:") ? frictionKey : "friction:" + frictionKey;
+        return trackingService.recordFeature(
+                player, normalized, FeatureKind.FRICTION, FeatureRegistry.defaultDisplayName(normalized));
     }
 }

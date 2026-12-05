@@ -1,6 +1,7 @@
 package com.ledat.funnel.service;
 
 import com.ledat.funnel.core.Counters;
+import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.core.FunnelConfig.CompiledConfig;
 import com.ledat.funnel.core.FunnelConfig.WorldHeatRule;
 import com.ledat.funnel.core.FunnelRules;
@@ -10,7 +11,10 @@ import com.ledat.funnel.core.PlayerPdcCodec.FunnelProgress;
 import com.ledat.funnel.core.PlayerPdcCodec.PdcState;
 import com.ledat.funnel.core.QuitClassifier;
 import com.ledat.funnel.core.RetentionMath;
+import com.ledat.funnel.hook.AuthMeLobbyHook;
+import com.ledat.funnel.hook.HookManager;
 import com.ledat.funnel.model.DurationBucket;
+import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.FunnelDef;
 import com.ledat.funnel.model.FunnelMode;
 import com.ledat.funnel.model.HeatLayer;
@@ -56,6 +60,8 @@ public final class TrackingService {
         int firstDay;
         int retentionMask;
         int lastCheckedDay;
+        int featureDay;
+        long featureMask;
 
         boolean movedFromSpawn;
         boolean engaged;
@@ -76,7 +82,8 @@ public final class TrackingService {
         boolean pdcDirty;
 
         SessionState(UUID playerId, long joinEpochSec, String joinWorldName, double joinX, double joinZ,
-                     boolean newPlayer, boolean legacyVeteran, int firstDay, int retentionMask, int today) {
+                     boolean newPlayer, boolean legacyVeteran, int firstDay, int retentionMask, int today,
+                     int featureDay, long featureMask) {
             this.playerId = playerId;
             this.joinEpochSec = joinEpochSec;
             this.joinWorldName = joinWorldName;
@@ -87,6 +94,8 @@ public final class TrackingService {
             this.firstDay = firstDay;
             this.retentionMask = retentionMask;
             this.lastCheckedDay = today;
+            this.featureDay = featureDay;
+            this.featureMask = featureMask;
         }
     }
 
@@ -95,8 +104,10 @@ public final class TrackingService {
     private final Counters counters;
     private final ConcurrentHashMap<UUID, SessionState> sessions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, FunnelDef> dynamicFunnels = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> featureDisplayNames = new ConcurrentHashMap<>();
     private final AtomicBoolean corruptionWarned = new AtomicBoolean(false);
     private volatile CompiledConfig config;
+    private volatile HookManager hookManager;
 
     public TrackingService(Plugin plugin, CompiledConfig initialConfig, Counters counters) {
         this.plugin = plugin;
@@ -105,9 +116,19 @@ public final class TrackingService {
         this.counters = counters;
     }
 
+    public void setHookManager(HookManager hookManager) {
+        this.hookManager = hookManager;
+    }
+
+    public int activeHookCount() {
+        HookManager hm = this.hookManager;
+        return hm != null ? hm.activeCount() : 0;
+    }
+
     public void updateConfig(CompiledConfig next) {
         this.config = next;
         this.counters.setMaxCellsPerWorldPerDay(next.maxCellsPerWorldPerDay());
+        this.counters.setFeatureLimits(next.maxFeaturesPerDay(), next.maxUnknownCommandsPerDay());
     }
 
     public CompiledConfig config() {
@@ -202,6 +223,11 @@ public final class TrackingService {
         }
 
         Location loc = player.getLocation();
+        int fDay = pdc.featureDay() == today ? today : today;
+        long fMask = pdc.featureDay() == today ? pdc.featureMask() : 0L;
+        if (pdc.featureDay() != 0 && pdc.featureDay() != today) {
+            dirty = true;
+        }
         SessionState session = new SessionState(
                 player.getUniqueId(),
                 now,
@@ -212,7 +238,9 @@ public final class TrackingService {
                 isLegacyVeteran,
                 firstDay,
                 retentionMask,
-                today
+                today,
+                fDay,
+                fMask
         );
         session.onboardingFunnels.putAll(pdc.funnels());
         session.pdcDirty = dirty;
@@ -231,10 +259,23 @@ public final class TrackingService {
         }
         triggerByType(player, TriggerType.JOIN, null, null, 0);
         triggerByType(player, TriggerType.WORLD_ENTER, loc.getWorld().getName(), null, 0);
+        HookManager hm = this.hookManager;
+        if (hm != null) {
+            hm.pollPlayer(player);
+        }
     }
 
     public void handleQuit(Player player, PlayerQuitEvent.QuitReason quitReason) {
-        SessionState session = sessions.remove(player.getUniqueId());
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        HookManager hm = this.hookManager;
+        if (hm != null) {
+            // Poll final tutorial stage while session is still active before removing/classifying quit
+            hm.handleQuit(player);
+        }
+        session = sessions.remove(player.getUniqueId());
         if (session == null) {
             return;
         }
@@ -299,6 +340,7 @@ public final class TrackingService {
         }
         if (failed) {
             session.resourcePackFailed = true;
+            recordFeature(player, "friction:rp_fail", FeatureKind.FRICTION, "Lỗi tải Resource Pack");
         } else if (loaded) {
             session.resourcePackFailed = false;
         }
@@ -374,15 +416,127 @@ public final class TrackingService {
     }
 
     public void handleCommand(Player player, String commandLabel) {
+        handleCommand(player, commandLabel, false);
+    }
+
+    public void handleCommand(Player player, String commandLabel, boolean unknownCommand) {
         SessionState session = sessions.get(player.getUniqueId());
         if (session == null) {
             return;
         }
         String normalized = commandLabel == null ? "" : commandLabel.toLowerCase();
-        if (!config.ignoredCommands().contains(normalized)) {
+        CompiledConfig cfg = config;
+        if (unknownCommand) {
+            if (cfg.trackUnknownCommands() && !normalized.isBlank() && !cfg.ignoredCommands().contains(normalized)) {
+                String cleanCmd = FeatureRegistry.sanitizeKey(normalized);
+                if (cleanCmd.length() > 20) {
+                    cleanCmd = cleanCmd.substring(0, 20);
+                }
+                recordFeature(
+                        player,
+                        FeatureRegistry.UNKNOWN_CMD_PREFIX + cleanCmd,
+                        FeatureKind.FRICTION,
+                        "Lệnh lỗi: /" + cleanCmd
+                );
+            }
+            return;
+        }
+        if (!cfg.ignoredCommands().contains(normalized)) {
             session.usedMenuOrCmd = true;
         }
         triggerByType(player, TriggerType.COMMAND, null, normalized, 0);
+    }
+
+    public void markEngaged(Player player) {
+        if (player == null) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session != null) {
+            session.engaged = true;
+        }
+    }
+
+    public void markUsedMenuOrCmd(Player player) {
+        if (player == null) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session != null) {
+            session.usedMenuOrCmd = true;
+        }
+    }
+
+    public void handleNpcInteract(Player player, String npcName) {
+        if (player == null || isExempt(player)) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        session.usedMenuOrCmd = true;
+        session.engaged = true;
+        triggerByType(player, TriggerType.NPC_INTERACT, null, npcName == null ? "" : npcName, 0);
+        recordFeature(player, "fancynpcs", FeatureKind.ADOPTION, "Tương tác NPC");
+        if (config.trackPerNpcFeature() && npcName != null && !npcName.isBlank()) {
+            String cleanNpc = FeatureRegistry.sanitizeKey(npcName);
+            recordFeature(player, "npc:" + cleanNpc, FeatureKind.ADOPTION, "NPC: " + cleanNpc);
+        }
+        if (isTrackedFunnel(AuthMeLobbyHook.FUNNEL_KEY)) {
+            recordStep(player, AuthMeLobbyHook.FUNNEL_KEY, 3, null);
+        }
+    }
+
+    public boolean recordFeature(Player player, String featureKey, FeatureKind kind, String displayName) {
+        CompiledConfig cfg = config;
+        if (!cfg.featuresEnabled() || player == null || !player.isOnline() || isExempt(player)) {
+            return false;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return false;
+        }
+        String cleanKey = FeatureRegistry.sanitizeKey(featureKey);
+        String fullFeatureName = cfg.fullFeatureName(cleanKey);
+        String label = (displayName != null && !displayName.isBlank())
+                ? displayName.trim()
+                : FeatureRegistry.defaultDisplayName(cleanKey);
+        if (featureDisplayNames.size() < 512) {
+            featureDisplayNames.putIfAbsent(fullFeatureName, label);
+        }
+
+        long now = Instant.now().getEpochSecond();
+        int today = RetentionMath.day(now, cfg.timezone());
+        if (session.featureDay != today) {
+            session.featureDay = today;
+            session.featureMask = 0L;
+            session.pdcDirty = true;
+        }
+        long bit = 1L << FeatureRegistry.bitSlot(cleanKey);
+        long uniqueDelta = 0L;
+        if ((session.featureMask & bit) == 0L) {
+            session.featureMask |= bit;
+            session.pdcDirty = true;
+            uniqueDelta = 1L;
+        }
+
+        PlayerSegment segment = session.newPlayer ? PlayerSegment.NEW : PlayerSegment.RETURNING;
+        FeatureKind resolvedKind = kind != null ? kind : FeatureKind.ADOPTION;
+        counters.recordFeature(cfg.serverId(), today, fullFeatureName, resolvedKind.id(), segment.id(), 1L, uniqueDelta);
+        return true;
+    }
+
+    public String featureDisplayName(String fullFeatureName) {
+        String stored = featureDisplayNames.get(fullFeatureName);
+        if (stored != null && !stored.isBlank()) {
+            return stored;
+        }
+        int colon = fullFeatureName == null ? -1 : fullFeatureName.indexOf(':');
+        String shortKey = colon >= 0 && colon + 1 < fullFeatureName.length()
+                ? fullFeatureName.substring(colon + 1)
+                : (fullFeatureName == null ? "" : fullFeatureName);
+        return FeatureRegistry.defaultDisplayName(shortKey);
     }
 
     /**
@@ -460,10 +614,14 @@ public final class TrackingService {
         long now = Instant.now().getEpochSecond();
         int today = RetentionMath.day(now, cfg.timezone());
 
+        HookManager hm = this.hookManager;
         for (Player player : Bukkit.getOnlinePlayers()) {
             SessionState session = sessions.get(player.getUniqueId());
             if (session == null || isExempt(player)) {
                 continue;
+            }
+            if (hm != null) {
+                hm.pollPlayer(player);
             }
             if (session.newPlayer && !session.m5Committed) {
                 updateMovedFromSpawn(player, session, cfg);
@@ -473,14 +631,19 @@ public final class TrackingService {
             }
             if (session.lastCheckedDay != today) {
                 session.lastCheckedDay = today;
+                session.featureDay = today;
+                session.featureMask = 0L;
+                session.pdcDirty = true;
                 if (session.firstDay > 0) {
                     int updatedMask = applyRetentionMarks(cfg.serverId(), session.firstDay, session.retentionMask, today);
                     if (updatedMask != session.retentionMask) {
                         session.retentionMask = updatedMask;
                         session.pdcDirty = true;
-                        flushPdc(player, session);
                     }
                 }
+            }
+            if (session.pdcDirty) {
+                flushPdc(player, session);
             }
             int elapsedMinutes = (int) ((now - session.joinEpochSec) / 60L);
             if (elapsedMinutes > 0) {
@@ -513,16 +676,17 @@ public final class TrackingService {
         sessions.clear();
     }
 
-    private void triggerByType(Player player, TriggerType type, String worldName, String cmdLabel, int minutes) {
-        for (FunnelDef def : config.funnels().values()) {
+    private void triggerByType(Player player, TriggerType type, String worldName, String arg, int minutes) {
+        for (FunnelDef def : allKnownFunnels().values()) {
             for (StepDef step : def.steps()) {
                 if (step.trigger() != type) {
                     continue;
                 }
                 boolean matches = switch (type) {
                     case WORLD_ENTER -> worldName != null && step.world().equalsIgnoreCase(worldName);
-                    case COMMAND -> cmdLabel != null && step.commands().contains(cmdLabel);
+                    case COMMAND -> arg != null && step.commands().contains(arg);
                     case PLAYTIME_REACHED -> minutes >= step.playtimeMinutes();
+                    case NPC_INTERACT -> step.npcName().isBlank() || (arg != null && step.npcName().equalsIgnoreCase(arg));
                     default -> true;
                 };
                 if (matches) {
@@ -533,7 +697,7 @@ public final class TrackingService {
     }
 
     private void triggerPlaytime(Player player, SessionState session, int elapsedMinutes) {
-        for (FunnelDef def : config.funnels().values()) {
+        for (FunnelDef def : allKnownFunnels().values()) {
             for (StepDef step : def.steps()) {
                 if (step.trigger() == TriggerType.PLAYTIME_REACHED && elapsedMinutes >= step.playtimeMinutes()) {
                     String tag = def.key() + "#" + step.step();
@@ -636,7 +800,13 @@ public final class TrackingService {
     }
 
     private void flushPdc(Player player, SessionState session) {
-        PdcState state = new PdcState(session.firstDay, session.retentionMask, new HashMap<>(session.onboardingFunnels));
+        PdcState state = new PdcState(
+                session.firstDay,
+                session.retentionMask,
+                new HashMap<>(session.onboardingFunnels),
+                session.featureDay,
+                session.featureMask
+        );
         byte[] encoded = PlayerPdcCodec.encode(state);
         player.getPersistentDataContainer().set(pdcKey, PersistentDataType.BYTE_ARRAY, encoded);
         session.pdcDirty = false;

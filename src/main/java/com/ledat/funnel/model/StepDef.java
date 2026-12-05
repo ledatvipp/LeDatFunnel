@@ -11,8 +11,20 @@ public record StepDef(
         TriggerType trigger,
         String world,
         List<String> commands,
-        int playtimeMinutes
+        int playtimeMinutes,
+        String npcName
 ) {
+    public StepDef(
+            int step,
+            String name,
+            TriggerType trigger,
+            String world,
+            List<String> commands,
+            int playtimeMinutes
+    ) {
+        this(step, name, trigger, world, commands, playtimeMinutes, "");
+    }
+
     public StepDef {
         if (step < 1 || step > 250) {
             throw new IllegalArgumentException("Step must be in 1..250, got " + step);
@@ -21,5 +33,6 @@ public record StepDef(
         world = world == null ? "" : world;
         commands = commands == null ? List.of() : List.copyOf(commands);
         playtimeMinutes = Math.max(0, playtimeMinutes);
+        npcName = npcName == null ? "" : npcName.trim();
     }
 }

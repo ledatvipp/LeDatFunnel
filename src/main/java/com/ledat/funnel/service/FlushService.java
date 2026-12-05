@@ -7,6 +7,7 @@ import com.ledat.funnel.model.FunnelDef;
 import com.ledat.funnel.storage.FunnelRepository;
 import com.ledat.funnel.storage.FunnelRepository.CohortBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.DictEntry;
+import com.ledat.funnel.storage.FunnelRepository.FeatureBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.FunnelBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.HeatBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.QuitBatchItem;
@@ -36,6 +37,7 @@ public final class FlushService {
     private final ConcurrentHashMap<String, Integer> serverIds = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Integer> funnelIds = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Integer> worldIds = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Integer> featureIds = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, DictEntry> dictCache = new ConcurrentHashMap<>();
 
     private final AtomicBoolean inFlight = new AtomicBoolean(false);
@@ -131,6 +133,10 @@ public final class FlushService {
         return worldIds.get(fullName);
     }
 
+    public Integer featureId(String fullName) {
+        return featureIds.get(fullName);
+    }
+
     public List<DictEntry> cachedDictEntries(int kind) {
         List<DictEntry> out = new ArrayList<>();
         for (DictEntry entry : dictCache.values()) {
@@ -150,6 +156,8 @@ public final class FlushService {
                 c.cohortKeyCount(),
                 c.quitKeyCount(),
                 c.heatKeyCount(),
+                c.featureKeyCount(),
+                tracking.activeHookCount(),
                 lastFlushEpochSec.get(),
                 lastFlushDurationMs.get(),
                 dictCache.size(),
@@ -188,6 +196,15 @@ public final class FlushService {
                 pending.add(ensureDict(FunnelRepository.KIND_WORLD, k.worldFullName(), cellSize, ""));
             }
         }
+        for (Counters.FeatureDayKey k : snapshot.features().keySet()) {
+            if (!serverIds.containsKey(k.serverId())) {
+                pending.add(ensureDict(FunnelRepository.KIND_SERVER, k.serverId(), 0, ""));
+            }
+            if (!featureIds.containsKey(k.featureFullName())) {
+                String label = tracking.featureDisplayName(k.featureFullName());
+                pending.add(ensureDict(FunnelRepository.KIND_FEATURE, k.featureFullName(), k.kind(), label));
+            }
+        }
         return pending.isEmpty()
                 ? CompletableFuture.completedFuture(null)
                 : CompletableFuture.allOf(pending.toArray(CompletableFuture[]::new));
@@ -206,6 +223,7 @@ public final class FlushService {
             case FunnelRepository.KIND_SERVER -> serverIds.put(entry.name(), entry.id());
             case FunnelRepository.KIND_FUNNEL -> funnelIds.put(entry.name(), entry.id());
             case FunnelRepository.KIND_WORLD -> worldIds.put(entry.name(), entry.id());
+            case FunnelRepository.KIND_FEATURE -> featureIds.put(entry.name(), entry.id());
             default -> { }
         }
     }
@@ -241,7 +259,16 @@ public final class FlushService {
                 heats.add(new HeatBatchItem(id, k.day(), k.kind(), k.cx(), k.cz(), e.getValue()));
             }
         }
-        return new ResolvedBatch(funnels, cohorts, quits, heats);
+        List<FeatureBatchItem> features = new ArrayList<>(snapshot.features().size());
+        for (Map.Entry<Counters.FeatureDayKey, Counters.FeatureDelta> e : snapshot.features().entrySet()) {
+            Counters.FeatureDayKey k = e.getKey();
+            Integer sid = serverIds.get(k.serverId());
+            Integer fid = featureIds.get(k.featureFullName());
+            if (sid != null && fid != null) {
+                features.add(new FeatureBatchItem(sid, k.day(), fid, k.segment(), e.getValue()));
+            }
+        }
+        return new ResolvedBatch(funnels, cohorts, quits, heats, features);
     }
 
     private void handleFlushFailure(Counters.Snapshot snapshot, Throwable error) {

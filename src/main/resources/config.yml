@@ -1,4 +1,4 @@
-config-version: 1
+config-version: 2
 
 # Unique identifier for this server ([a-z0-9_-]{1,32}). Restart required if changed.
 server-id: survival
@@ -47,6 +47,31 @@ maintenance:
   keep-heat-days: 14
   keep-funnel-days: 365
   keep-quit-days: 365
+  keep-feature-days: 180
+
+features:
+  enabled: true
+  max-per-day: 64
+  track-unknown-commands: true
+  max-unknown-commands-per-day: 16
+  track-per-npc: false
+
+hooks:
+  auto-detect: true
+  tutien-core: true
+  turtle-tutorial: true
+  ledat-rng: true
+  bm-onboarding: true
+  mat-tutorial: true
+  authme: true
+  fancy-npcs: true
+  ledat-stages: true
+  ledat-dungeon206: true
+  ledat-quests: true
+  ledat-battlepass: true
+  excellent-crates: true
+  superior-skyblock: true
+  boxmine-core: true
 
 turtle-tutorial:
   enabled: true

@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 /**
@@ -36,11 +37,17 @@ public final class TutorialHook implements Listener {
 
     private final Plugin plugin;
     private final TrackingService tracking;
+    private final AtomicLong triggers;
     private final Set<String> warnedOversize = ConcurrentHashMap.newKeySet();
 
     public TutorialHook(Plugin plugin, TrackingService tracking) {
+        this(plugin, tracking, new AtomicLong());
+    }
+
+    public TutorialHook(Plugin plugin, TrackingService tracking, AtomicLong triggers) {
         this.plugin = plugin;
         this.tracking = tracking;
+        this.triggers = triggers;
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -49,8 +56,8 @@ public final class TutorialHook implements Listener {
             return;
         }
         FunnelDef def = buildDefIfEligible(event.getTutorial());
-        if (def != null) {
-            tracking.recordStep(event.getPlayer(), def.key(), 1, def);
+        if (def != null && tracking.recordStep(event.getPlayer(), def.key(), 1, def)) {
+            triggers.incrementAndGet();
         }
     }
 
@@ -65,7 +72,9 @@ public final class TutorialHook implements Listener {
         int taskId = event.getTask().getId();
         for (int i = 0; i < tasks.size(); i++) {
             if (tasks.get(i).getId() == taskId) {
-                tracking.recordStep(event.getPlayer(), def.key(), i + 2, def);
+                if (tracking.recordStep(event.getPlayer(), def.key(), i + 2, def)) {
+                    triggers.incrementAndGet();
+                }
                 return;
             }
         }
@@ -78,8 +87,8 @@ public final class TutorialHook implements Listener {
         }
         TutorialDefinition tutorial = event.getTutorial();
         FunnelDef def = buildDefIfEligible(tutorial);
-        if (def != null) {
-            tracking.recordStep(event.getPlayer(), def.key(), tutorial.getTasks().size() + 2, def);
+        if (def != null && tracking.recordStep(event.getPlayer(), def.key(), tutorial.getTasks().size() + 2, def)) {
+            triggers.incrementAndGet();
         }
     }
 

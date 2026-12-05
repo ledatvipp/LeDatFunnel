@@ -11,7 +11,9 @@ command:
     - '<#A8D8EA>LeDatFunnel <dark_gray>· <#BFC7D5>Behavior funnel & churn diagnostics'
     - '<dark_gray> ○ <white>/funnel stats <funnel> [7d|30d|90d] <dark_gray>- <#BFC7D5>View funnel steps'
     - '<dark_gray> ○ <white>/funnel churn [7d|30d|90d] [new|returning|all] <dark_gray>- <#BFC7D5>View quit reasons & first 5m'
+    - '<dark_gray> ○ <white>/funnel features [7d|30d|90d] [adoption|friction] <dark_gray>- <#BFC7D5>View feature adoption & friction'
     - '<dark_gray> ○ <white>/funnel heatmap <world> [quit_newbie|quit|death|presence] [7d|14d] <dark_gray>- <#BFC7D5>Top hotspots'
+    - '<dark_gray> ○ <white>/funnel hooks <dark_gray>- <#BFC7D5>View active plugin auto-hooks'
     - '<dark_gray> ○ <white>/funnel debug <dark_gray>- <#BFC7D5>View RAM buffer & flush status'
     - '<dark_gray> ○ <white>/funnel reload <dark_gray>- <#BFC7D5>Reload configuration'
   step:
@@ -65,11 +67,34 @@ heatmap:
 debug:
   lines:
     - '<#A8D8EA>LeDatFunnel Status'
-    - '<dark_gray> ○ <white>Server ID: <yellow>{server_id}</yellow> · Active sessions: <yellow>{sessions}</yellow>'
-    - '<dark_gray> ○ <white>RAM buffer: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat'
+    - '<dark_gray> ○ <white>Server ID: <yellow>{server_id}</yellow> · Active sessions: <yellow>{sessions}</yellow> · Auto-hooks: <#55D68A>{active_hooks}</#55D68A>'
+    - '<dark_gray> ○ <white>RAM buffer: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat · <yellow>{feature_keys}</yellow> feature'
     - '<dark_gray> ○ <white>Last flush: <#5899EE>{last_flush}</#5899EE> ({last_duration}ms) · Dict entries: <yellow>{dict_size}</yellow>'
     - '<dark_gray> ○ <white>Consecutive failures: <#FFA94D>{failures}</#FFA94D> · Dropped on overflow: <#FF5A6E>{dropped}</#FF5A6E>'
     - '<dark_gray> ○ <white>Last DB error: <#BFC7D5>{last_error}'
+
+features:
+  invalid-kind: '<#FF5A6E>Kind must be <white>adoption</white> or <white>friction</white>.'
+  header: '<#A8D8EA>{kind} <dark_gray>({range} · {server})'
+  line: '<dark_gray> ○ <white>#{rank} {name}: <yellow>{unique}</yellow> users · <yellow>{uses}</yellow> uses <dark_gray>({pct}%)'
+  no-data: '<#BFC7D5>No feature adoption or friction data recorded in this range.'
+
+feature:
+  kind:
+    adoption: 'Feature Adoption'
+    friction: 'Friction & Errors'
+
+hooks:
+  header: '<#A8D8EA>Plugin Auto-Hooks <dark_gray>(<#55D68A>{active}</#55D68A>/{total} active)'
+  line-active: '<dark_gray> ○ <white>{plugin} <dark_gray>({id}) · <#55D68A>{state}</#55D68A> <dark_gray>- <#BFC7D5>{detail} <dark_gray>(<yellow>{triggers}</yellow> hits)'
+  line-disabled: '<dark_gray> ○ <white>{plugin} <dark_gray>({id}) · <#FFA94D>{state}</#FFA94D> <dark_gray>- <#BFC7D5>{detail}'
+  line-missing: '<dark_gray> ○ <#BFC7D5>{plugin} <dark_gray>({id}) · <#BFC7D5>{state}'
+  line-failed: '<dark_gray> ○ <white>{plugin} <dark_gray>({id}) · <#FF5A6E>{state}</#FF5A6E> <dark_gray>- <#BFC7D5>{detail}'
+  state:
+    active: 'Active'
+    disabled: 'Disabled in config'
+    missing: 'Not installed'
+    failed: 'Hook failed'
 
 report:
   loading: '<#BFC7D5>Loading analytics...'
@@ -178,6 +203,14 @@ gui:
         - '<dark_gray> ○ <white>Left spawn in 5m: <yellow>{moved}%'
         - ' '
         - '<#A8D8EA>Click <white>to diagnose why players leave'
+    features:
+      name: '<aqua>Features & Friction'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Tracked items: <yellow>{count}'
+        - '<dark_gray> ○ <white>Active auto-hooks: <#55D68A>{hooks}</#55D68A>'
+        - ' '
+        - '<#A8D8EA>Click <white>to inspect adoption & errors'
     heatmap:
       name: '<aqua>Server Heatmap'
       lore:
@@ -353,6 +386,42 @@ gui:
       lore:
         - ' '
         - '<#BFC7D5>No data recorded for this layer and time range.'
+  features:
+    title: 'Features <dark_gray>›</dark_gray> {kind} <dark_gray>({page}/{pages})'
+    tab-adoption:
+      name: '<aqua>Feature Adoption'
+      lore:
+        - ' '
+        - '<#A8D8EA>Click <white>to view most adopted systems'
+    tab-adoption-active:
+      name: '<#55D68A>Feature Adoption'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Status: <#55D68A>Active'
+    tab-friction:
+      name: '<#FFA94D>Friction & Errors'
+      lore:
+        - ' '
+        - '<#A8D8EA>Click <white>to view friction and errors'
+    tab-friction-active:
+      name: '<#FF5A6E>Friction & Errors'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Status: <#FF5A6E>Active'
+    item:
+      name: '<aqua>#{rank} {name}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Server: <yellow>{server}</yellow> · Key: <#BFC7D5>{key}'
+        - '<dark_gray> ○ <white>Daily unique users: <yellow>{unique}'
+        - '<dark_gray> ○ <white>Total triggers: <yellow>{uses}</yellow> <dark_gray>({pct}%)'
+        - ' '
+        - '<#BFC7D5>Aggregated daily from RAM & PDC (zero raw logs)'
+    empty:
+      name: '<#BFC7D5>No Feature Data'
+      lore:
+        - ' '
+        - '<#BFC7D5>No features or friction signals recorded yet.'
 
 dialog:
   filter:
@@ -380,6 +449,7 @@ bedrock:
   hub-content: 'Filter: {range} | Server: {server}\nInsight: {insight}\nQuits under 5m: {early_pct}% | D1: {d1}%'
   btn-funnels: 'Funnels ({count})'
   btn-churn: 'Quit Reasons & 5m ({total})'
+  btn-features: 'Features & Friction ({count})'
   btn-heatmap: 'Heatmap ({worlds})'
   btn-filter: 'Change Filter'
   btn-help: 'Metrics Guide'
@@ -398,3 +468,7 @@ bedrock:
   hotspots-title: 'Hotspots {world} ({layer})'
   hotspots-content: 'Select a local hotspot to teleport and inspect:'
   hotspot-btn: '#{rank} X={x}, Z={z} ({hits} hits)'
+  features-title: '{kind} ({range})'
+  features-content: 'Category: {kind} | Total hits: {uses}'
+  features-line: '#{rank} {name}: {unique} users · {uses} hits ({pct}%)'
+  btn-features-toggle: 'Switch to {kind}'

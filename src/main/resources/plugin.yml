@@ -3,14 +3,14 @@ version: '${version}'
 main: com.ledat.funnel.LeDatFunnelPlugin
 api-version: '1.21'
 depend: [LeDatPlatform]
-softdepend: [TurtleTutorial]
+softdepend: [TurtleTutorial, TuTienCore, LeDatRNG, BM-Onboarding, MAT-Tutorial, AuthMe, FancyNpcs, LeDatStages, LeDatDungeon206, LeDatQuests, LeDatBattlePass, ExcellentCrates, LeDatExcellentCrates, SuperiorSkyblock2, BoxmineCore]
 folia-supported: false
 description: Lightweight Roblox-style funnel, churn diagnostics, and server heatmap analytics.
 
 commands:
   funnel:
     description: LeDatFunnel analytics dashboard and admin commands
-    usage: /funnel [stats|churn|heatmap|step|grafana|debug|reload]
+    usage: /funnel [stats|churn|features|heatmap|hooks|step|grafana|debug|reload]
     permission: ledatfunnel.view
 
 permissions:

@@ -8,13 +8,18 @@ import com.ledat.funnel.core.HeatmapMath;
 import com.ledat.funnel.core.InsightRules;
 import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.gui.FunnelMenus;
+import com.ledat.funnel.hook.HookManager;
 import com.ledat.funnel.model.ChurnReport;
 import com.ledat.funnel.model.CohortReport;
 import com.ledat.funnel.model.DebugSnapshot;
 import com.ledat.funnel.model.DurationBucket;
+import com.ledat.funnel.model.FeatureEntry;
+import com.ledat.funnel.model.FeatureKind;
+import com.ledat.funnel.model.Filter;
 import com.ledat.funnel.model.FunnelDef;
 import com.ledat.funnel.model.FunnelReport;
 import com.ledat.funnel.model.HeatLayer;
+import com.ledat.funnel.model.HookStatus;
 import com.ledat.funnel.model.Insight;
 import com.ledat.funnel.model.PlayerSegment;
 import com.ledat.funnel.model.QuitReasonCode;
@@ -60,6 +65,7 @@ public final class FunnelCommand {
     private final ReportService reports;
     private final FunnelMenus menus;
     private final GrafanaExporter grafana;
+    private final HookManager hookManager;
 
     public FunnelCommand(
             Plugin plugin,
@@ -69,7 +75,8 @@ public final class FunnelCommand {
             FunnelRepository repository,
             ReportService reports,
             FunnelMenus menus,
-            GrafanaExporter grafana
+            GrafanaExporter grafana,
+            HookManager hookManager
     ) {
         this.plugin = plugin;
         this.platform = platform;
@@ -79,6 +86,7 @@ public final class FunnelCommand {
         this.reports = reports;
         this.menus = menus;
         this.grafana = grafana;
+        this.hookManager = hookManager;
     }
 
     public void register() {
@@ -111,6 +119,20 @@ public final class FunnelCommand {
                         .suggestions("range", ctx -> List.of("7d", "30d", "90d"))
                         .suggestions("segment", ctx -> List.of("all", "new", "returning"))
                         .executor(this::handleChurn))
+                .subCommand("features", sub -> sub
+                        .permission("ledatfunnel.view")
+                        .rateLimit(4, Duration.ofSeconds(2))
+                        .optionalWordArgument("range")
+                        .optionalWordArgument("kind")
+                        .minArgs(0).maxArgs(2)
+                        .suggestions("range", ctx -> List.of("7d", "30d", "90d"))
+                        .suggestions("kind", ctx -> List.of("adoption", "friction"))
+                        .executor(this::handleFeatures))
+                .subCommand("hooks", sub -> sub
+                        .permission("ledatfunnel.admin")
+                        .rateLimit(4, Duration.ofSeconds(2))
+                        .exactArgs(0)
+                        .executor(this::handleHooks))
                 .subCommand("heatmap", sub -> sub
                         .permission("ledatfunnel.view")
                         .rateLimit(4, Duration.ofSeconds(2))
@@ -392,6 +414,8 @@ public final class FunnelCommand {
                 Map.entry("cohort_keys", String.valueOf(snap.cohortKeys())),
                 Map.entry("quit_keys", String.valueOf(snap.quitKeys())),
                 Map.entry("heat_keys", String.valueOf(snap.heatKeys())),
+                Map.entry("feature_keys", String.valueOf(snap.featureKeys())),
+                Map.entry("active_hooks", String.valueOf(snap.activeHooks())),
                 Map.entry("last_flush", lastFlushStr),
                 Map.entry("last_duration", String.valueOf(snap.lastFlushDurationMs())),
                 Map.entry("dict_size", String.valueOf(snap.dictSize())),
@@ -399,6 +423,77 @@ public final class FunnelCommand {
                 Map.entry("dropped", String.valueOf(snap.droppedOnOverflow())),
                 Map.entry("last_error", snap.lastError())
         ));
+    }
+
+    private void handleFeatures(CommandContext ctx) {
+        CommandSender sender = ctx.sender();
+        int rangeDays = parseRange(ctx.arg(0, "7d"), 7, 30, 90);
+        if (rangeDays < 0) {
+            send(sender, "stats.invalid-range", Map.of());
+            return;
+        }
+        FeatureKind kind = FeatureKind.fromCli(ctx.arg(1, "adoption"));
+        if (kind == null) {
+            send(sender, "features.invalid-kind", Map.of());
+            return;
+        }
+        CompiledConfig cfg = tracking.config();
+        Filter filter = new Filter(rangeDays, cfg.serverId(), PlayerSegment.ALL);
+        reports.loadFeatures(filter, kind, 10).whenComplete((report, error) ->
+                platform.scheduler().scoped(plugin).runSender(sender, () -> {
+                    if (error != null || report == null) {
+                        send(sender, "report.failed", Map.of());
+                        return;
+                    }
+                    if (report.entries().isEmpty()) {
+                        send(sender, "features.no-data", Map.of());
+                        return;
+                    }
+                    String locale = platform.languages().resolveLocale(sender);
+                    String kindLabel = platform.languages().plain(plugin, locale, kind.langKey(), Map.of());
+                    send(sender, "features.header", Map.of(
+                            "kind", kindLabel,
+                            "range", rangeDays + "d",
+                            "server", cfg.serverId()
+                    ));
+                    int rank = 1;
+                    for (FeatureEntry entry : report.entries()) {
+                        send(sender, "features.line", Map.of(
+                                "rank", String.valueOf(rank++),
+                                "name", entry.displayName(),
+                                "unique", String.valueOf(entry.uniqueUsers()),
+                                "uses", String.valueOf(entry.uses()),
+                                "pct", InsightRules.formatPct(entry.sharePct())
+                        ));
+                    }
+                }));
+    }
+
+    private void handleHooks(CommandContext ctx) {
+        CommandSender sender = ctx.sender();
+        List<HookStatus> statuses = hookManager != null ? hookManager.statuses() : List.of();
+        long activeCount = statuses.stream().filter(s -> s.state() == HookStatus.State.ACTIVE).count();
+        send(sender, "hooks.header", Map.of(
+                "active", String.valueOf(activeCount),
+                "total", String.valueOf(statuses.size())
+        ));
+        String locale = platform.languages().resolveLocale(sender);
+        for (HookStatus st : statuses) {
+            String key = switch (st.state()) {
+                case ACTIVE -> "hooks.line-active";
+                case DISABLED_CONFIG -> "hooks.line-disabled";
+                case NOT_INSTALLED -> "hooks.line-missing";
+                case FAILED -> "hooks.line-failed";
+            };
+            String stateText = platform.languages().plain(plugin, locale, st.state().langKey(), Map.of());
+            send(sender, key, Map.of(
+                    "plugin", st.pluginName(),
+                    "id", st.id(),
+                    "state", stateText,
+                    "detail", st.detail(),
+                    "triggers", String.valueOf(st.triggers())
+            ));
+        }
     }
 
     private void handleReload(CommandContext ctx) {

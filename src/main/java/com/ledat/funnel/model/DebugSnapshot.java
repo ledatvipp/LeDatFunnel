@@ -10,6 +10,8 @@ public record DebugSnapshot(
         int cohortKeys,
         int quitKeys,
         int heatKeys,
+        int featureKeys,
+        int activeHooks,
         long lastFlushEpochSec,
         long lastFlushDurationMs,
         int dictSize,

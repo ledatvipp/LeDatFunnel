@@ -41,4 +41,29 @@ class CountersTest {
         assertEquals(100, snap.heatCells().size());
         assertEquals(50L, counters.droppedOnOverflow());
     }
+
+    @Test
+    void enforcesFeatureAndUnknownCommandDailyCapsSeparately() {
+        Counters counters = new Counters(100, 8, 3);
+        for (int i = 0; i < 12; i++) {
+            counters.recordFeature("srv", 100, "srv:feat_" + i, 0, 0, 2, 1);
+        }
+        for (int i = 0; i < 6; i++) {
+            counters.recordFeature("srv", 100, "srv:friction:unknown_cmd:cmd_" + i, 1, 0, 1, 1);
+        }
+        Snapshot snap = counters.drain();
+        long regularCount = snap.features().keySet().stream()
+                .filter(k -> !FeatureRegistry.isUnknownCommandKey(k.featureFullName()))
+                .count();
+        long cmdCount = snap.features().keySet().stream()
+                .filter(k -> FeatureRegistry.isUnknownCommandKey(k.featureFullName()))
+                .count();
+        assertEquals(8L, regularCount);
+        assertEquals(3L, cmdCount);
+        assertEquals(7L, counters.droppedOnOverflow());
+
+        counters.mergeBack(snap);
+        Snapshot reDrained = counters.drain();
+        assertEquals(11, reDrained.features().size());
+    }
 }

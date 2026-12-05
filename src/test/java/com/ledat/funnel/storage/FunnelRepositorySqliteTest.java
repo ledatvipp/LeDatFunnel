@@ -3,15 +3,18 @@ package com.ledat.funnel.storage;
 import com.ledat.funnel.core.Counters;
 import com.ledat.funnel.core.FunnelRules;
 import com.ledat.funnel.model.DurationBucket;
+import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.HeatLayer;
 import com.ledat.funnel.model.PlayerSegment;
 import com.ledat.funnel.model.QuitReasonCode;
 import com.ledat.funnel.storage.FunnelRepository.ChurnQueryResult;
 import com.ledat.funnel.storage.FunnelRepository.CohortBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.DictEntry;
+import com.ledat.funnel.storage.FunnelRepository.FeatureBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.FunnelBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.HeatBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.QuitBatchItem;
+import com.ledat.funnel.storage.FunnelRepository.RawFeatureRow;
 import com.ledat.funnel.storage.FunnelRepository.RawHotspot;
 import com.ledat.funnel.storage.FunnelRepository.ResolvedBatch;
 import org.bukkit.plugin.Plugin;
@@ -93,6 +96,28 @@ class FunnelRepositorySqliteTest {
         int pruned = repo.pruneChunk(repo.tableHeat(), 20_780, 5000).get();
         assertEquals(1, pruned);
         assertEquals(12L, repo.queryHeatTotal(world.id(), HeatLayer.QUIT_NEWBIE, 20_760, 20_790).get());
+
+        DictEntry featCrates = repo.upsertDict(FunnelRepository.KIND_FEATURE, "survival:crates", FeatureKind.ADOPTION.id(), "Mở hòm Crates").get();
+        DictEntry featCmd = repo.upsertDict(FunnelRepository.KIND_FEATURE, "survival:friction:unknown_cmd:warp", FeatureKind.FRICTION.id(), "Lệnh lỗi: /warp").get();
+        repo.flushBatch(new ResolvedBatch(
+                List.of(), List.of(), List.of(), List.of(),
+                List.of(
+                        new FeatureBatchItem(server.id(), 20_770, featCrates.id(), PlayerSegment.NEW.id(), new Counters.FeatureDelta(5, 3)),
+                        new FeatureBatchItem(server.id(), 20_790, featCrates.id(), PlayerSegment.NEW.id(), new Counters.FeatureDelta(10, 6)),
+                        new FeatureBatchItem(server.id(), 20_790, featCmd.id(), PlayerSegment.NEW.id(), new Counters.FeatureDelta(4, 2))
+                )
+        )).get();
+
+        List<RawFeatureRow> adopted = repo.queryFeatureSummary(server.id(), 20_760, 20_790, PlayerSegment.NEW, FeatureKind.ADOPTION, 10).get();
+        assertEquals(1, adopted.size());
+        assertEquals(15L, adopted.get(0).uses());
+        assertEquals(9L, adopted.get(0).uniqueUsers());
+
+        List<RawFeatureRow> frictions = repo.queryFeatureSummary(server.id(), 20_760, 20_790, PlayerSegment.NEW, FeatureKind.FRICTION, 10).get();
+        assertEquals(1, frictions.size());
+        assertEquals(4L, frictions.get(0).uses());
+
+        assertEquals(1, repo.pruneChunk(repo.tableFeatureDay(), 20_780, 5000).get());
     }
 
     private static final class TestSqliteDatabaseProvider implements DatabaseProvider {

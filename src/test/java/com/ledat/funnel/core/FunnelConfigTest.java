@@ -32,6 +32,33 @@ class FunnelConfigTest {
         assertTrue(result.isValid(), () -> String.join(", ", result.errors()));
         assertEquals(FunnelMode.SESSION, result.config().funnels().get("arena_run").mode());
         assertEquals(2, result.config().funnels().get("arena_run").stepCount());
+        assertTrue(result.config().featuresEnabled());
+        assertEquals(64, result.config().maxFeaturesPerDay());
+        assertTrue(result.config().isHookEnabled("tutien-core"));
+    }
+
+    @Test
+    void parsesV2HooksAndNpcInteractTriggers() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set("server-id", "lobby");
+        yaml.set("features.max-per-day", 32);
+        yaml.set("features.track-unknown-commands", false);
+        yaml.set("hooks.authme", false);
+        yaml.set("funnels.lobby_nav.name", "Lobby Nav");
+        yaml.set("funnels.lobby_nav.mode", "onboarding");
+        yaml.set("funnels.lobby_nav.steps.1.name", "Join");
+        yaml.set("funnels.lobby_nav.steps.1.trigger", "join");
+        yaml.set("funnels.lobby_nav.steps.2.name", "Talk NPC");
+        yaml.set("funnels.lobby_nav.steps.2.trigger", "npc-interact");
+        yaml.set("funnels.lobby_nav.steps.2.npc", "survival_portal");
+
+        CompileResult result = FunnelConfig.compile(yaml);
+        assertTrue(result.isValid(), () -> String.join(", ", result.errors()));
+        assertEquals(32, result.config().maxFeaturesPerDay());
+        assertFalse(result.config().trackUnknownCommands());
+        assertFalse(result.config().isHookEnabled("authme"));
+        assertTrue(result.config().isHookEnabled("fancy-npcs"));
+        assertEquals("survival_portal", result.config().funnels().get("lobby_nav").steps().get(1).npcName());
     }
 
     @Test

@@ -11,7 +11,9 @@ command:
     - '<#A8D8EA>LeDatFunnel <dark_gray>· <#BFC7D5>Theo dõi hành vi & chẩn đoán bỏ game'
     - '<dark_gray> ○ <white>/funnel stats <funnel> [7d|30d|90d] <dark_gray>- <#BFC7D5>Xem phễu theo bước'
     - '<dark_gray> ○ <white>/funnel churn [7d|30d|90d] [new|returning|all] <dark_gray>- <#BFC7D5>Xem lý do thoát & 5 phút đầu'
+    - '<dark_gray> ○ <white>/funnel features [7d|30d|90d] [adoption|friction] <dark_gray>- <#BFC7D5>Xem tính năng & rào cản'
     - '<dark_gray> ○ <white>/funnel heatmap <world> [quit_newbie|quit|death|presence] [7d|14d] <dark_gray>- <#BFC7D5>Top điểm nóng'
+    - '<dark_gray> ○ <white>/funnel hooks <dark_gray>- <#BFC7D5>Xem trạng thái auto-hook các plugin'
     - '<dark_gray> ○ <white>/funnel debug <dark_gray>- <#BFC7D5>Xem bộ đệm RAM & trạng thái flush'
     - '<dark_gray> ○ <white>/funnel reload <dark_gray>- <#BFC7D5>Tải lại cấu hình'
   step:
@@ -65,11 +67,34 @@ heatmap:
 debug:
   lines:
     - '<#A8D8EA>Trạng thái LeDatFunnel'
-    - '<dark_gray> ○ <white>Server ID: <yellow>{server_id}</yellow> · Phiên online: <yellow>{sessions}</yellow>'
-    - '<dark_gray> ○ <white>Hàng đợi RAM: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat'
+    - '<dark_gray> ○ <white>Server ID: <yellow>{server_id}</yellow> · Phiên online: <yellow>{sessions}</yellow> · Auto-hook: <#55D68A>{active_hooks}</#55D68A>'
+    - '<dark_gray> ○ <white>Hàng đợi RAM: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat · <yellow>{feature_keys}</yellow> feature'
     - '<dark_gray> ○ <white>Flush cuối: <#5899EE>{last_flush}</#5899EE> ({last_duration}ms) · Từ điển: <yellow>{dict_size}</yellow> mục'
     - '<dark_gray> ○ <white>Lỗi flush liên tiếp: <#FFA94D>{failures}</#FFA94D> · Bỏ qua do tràn bộ đệm: <#FF5A6E>{dropped}</#FF5A6E>'
     - '<dark_gray> ○ <white>Lỗi DB gần nhất: <#BFC7D5>{last_error}'
+
+features:
+  invalid-kind: '<#FF5A6E>Loại dữ liệu chỉ nhận <white>adoption</white> hoặc <white>friction</white>.'
+  header: '<#A8D8EA>{kind} <dark_gray>({range} · {server})'
+  line: '<dark_gray> ○ <white>#{rank} {name}: <yellow>{unique}</yellow> người · <yellow>{uses}</yellow> lượt <dark_gray>({pct}%)'
+  no-data: '<#BFC7D5>Chưa có dữ liệu tính năng hoặc rào cản trong khoảng thời gian này.'
+
+feature:
+  kind:
+    adoption: 'Tính Năng Đã Dùng'
+    friction: 'Rào Cản & Lỗi'
+
+hooks:
+  header: '<#A8D8EA>Auto-Hook Plugin <dark_gray>(<#55D68A>{active}</#55D68A>/{total} đang hoạt động)'
+  line-active: '<dark_gray> ○ <white>{plugin} <dark_gray>({id}) · <#55D68A>{state}</#55D68A> <dark_gray>- <#BFC7D5>{detail} <dark_gray>(<yellow>{triggers}</yellow> lượt)'
+  line-disabled: '<dark_gray> ○ <white>{plugin} <dark_gray>({id}) · <#FFA94D>{state}</#FFA94D> <dark_gray>- <#BFC7D5>{detail}'
+  line-missing: '<dark_gray> ○ <#BFC7D5>{plugin} <dark_gray>({id}) · <#BFC7D5>{state}'
+  line-failed: '<dark_gray> ○ <white>{plugin} <dark_gray>({id}) · <#FF5A6E>{state}</#FF5A6E> <dark_gray>- <#BFC7D5>{detail}'
+  state:
+    active: 'Hoạt động'
+    disabled: 'Tắt trong config'
+    missing: 'Không cài'
+    failed: 'Lỗi hook'
 
 report:
   loading: '<#BFC7D5>Đang tải số liệu...'
@@ -178,6 +203,14 @@ gui:
         - '<dark_gray> ○ <white>Rời spawn 5p đầu: <yellow>{moved}%'
         - ' '
         - '<#A8D8EA>Nhấn <white>để tìm nguyên nhân bỏ game'
+    features:
+      name: '<aqua>Tính Năng & Rào Cản'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Số mục ghi nhận: <yellow>{count}'
+        - '<dark_gray> ○ <white>Auto-hook hoạt động: <#55D68A>{hooks}</#55D68A>'
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem tính năng & lỗi'
     heatmap:
       name: '<aqua>Bản Đồ Nhiệt Server'
       lore:
@@ -353,6 +386,42 @@ gui:
       lore:
         - ' '
         - '<#BFC7D5>Chưa có dữ liệu ở lớp và khoảng thời gian này.'
+  features:
+    title: 'Tính Năng <dark_gray>›</dark_gray> {kind} <dark_gray>({page}/{pages})'
+    tab-adoption:
+      name: '<aqua>Tính Năng Sử Dụng'
+      lore:
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem các tính năng được dùng nhiều'
+    tab-adoption-active:
+      name: '<#55D68A>Tính Năng Sử Dụng'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Trạng thái: <#55D68A>Đang chọn'
+    tab-friction:
+      name: '<#FFA94D>Rào Cản & Lỗi'
+      lore:
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem lỗi & điểm kẹt'
+    tab-friction-active:
+      name: '<#FF5A6E>Rào Cản & Lỗi'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Trạng thái: <#FF5A6E>Đang chọn'
+    item:
+      name: '<aqua>#{rank} {name}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Server: <yellow>{server}</yellow> · Key: <#BFC7D5>{key}'
+        - '<dark_gray> ○ <white>Người dùng duy nhất (ngày): <yellow>{unique}'
+        - '<dark_gray> ○ <white>Tổng lượt kích hoạt: <yellow>{uses}</yellow> <dark_gray>({pct}%)'
+        - ' '
+        - '<#BFC7D5>Gộp theo ngày từ RAM & PDC (không lưu log lẻ)'
+    empty:
+      name: '<#BFC7D5>Chưa có dữ liệu'
+      lore:
+        - ' '
+        - '<#BFC7D5>Chưa ghi nhận tính năng hoặc rào cản trong bộ lọc này.'
 
 dialog:
   filter:
@@ -380,6 +449,7 @@ bedrock:
   hub-content: 'Bộ lọc: {range} | Server: {server}\nInsight: {insight}\nThoát dưới 5p: {early_pct}% | D1: {d1}%'
   btn-funnels: 'Phễu Hành Trình ({count})'
   btn-churn: 'Lý Do Thoát & 5p Đầu ({total})'
+  btn-features: 'Tính Năng & Rào Cản ({count})'
   btn-heatmap: 'Bản Đồ Nhiệt ({worlds})'
   btn-filter: 'Thay Đổi Bộ Lọc'
   btn-help: 'Hướng Dẫn Chỉ Số'
@@ -398,3 +468,7 @@ bedrock:
   hotspots-title: 'Điểm Nóng {world} ({layer})'
   hotspots-content: 'Chọn điểm nóng cùng server để dịch chuyển tới kiểm tra:'
   hotspot-btn: '#{rank} X={x}, Z={z} ({hits} lượt)'
+  features-title: '{kind} ({range})'
+  features-content: 'Nhóm: {kind} | Tổng lượt: {uses}'
+  features-line: '#{rank} {name}: {unique} người · {uses} lượt ({pct}%)'
+  btn-features-toggle: 'Chuyển sang {kind}'

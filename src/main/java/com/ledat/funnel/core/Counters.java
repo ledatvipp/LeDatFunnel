@@ -19,6 +19,7 @@ public final class Counters {
     public static final int MAX_COHORT_KEYS = 1_000;
     public static final int MAX_QUIT_KEYS = 10_000;
     public static final int MAX_HEAT_KEYS = 50_000;
+    public static final int MAX_FEATURE_KEYS = 4_000;
 
     public record FunnelStepKey(String funnelFullName, int day, int step) {
     }
@@ -32,9 +33,18 @@ public final class Counters {
     public record HeatCellKey(String worldFullName, int day, int kind, int cx, int cz) {
     }
 
+    public record FeatureDayKey(String serverId, int day, String featureFullName, int kind, int segment) {
+    }
+
     public record FunnelDelta(long reached, long timed, long sumSecs, long quitHere) {
         public boolean isEmpty() {
             return reached == 0 && timed == 0 && sumSecs == 0 && quitHere == 0;
+        }
+    }
+
+    public record FeatureDelta(long uses, long uniqueUsers) {
+        public boolean isEmpty() {
+            return uses == 0 && uniqueUsers == 0;
         }
     }
 
@@ -58,10 +68,38 @@ public final class Counters {
             Map<FunnelStepKey, FunnelDelta> funnelSteps,
             Map<CohortDayKey, CohortDelta> cohorts,
             Map<QuitDayKey, Long> quits,
-            Map<HeatCellKey, Long> heatCells
+            Map<HeatCellKey, Long> heatCells,
+            Map<FeatureDayKey, FeatureDelta> features
     ) {
+        public Snapshot(
+                Map<FunnelStepKey, FunnelDelta> funnelSteps,
+                Map<CohortDayKey, CohortDelta> cohorts,
+                Map<QuitDayKey, Long> quits,
+                Map<HeatCellKey, Long> heatCells
+        ) {
+            this(funnelSteps, cohorts, quits, heatCells, Map.of());
+        }
+
         public boolean isEmpty() {
-            return funnelSteps.isEmpty() && cohorts.isEmpty() && quits.isEmpty() && heatCells.isEmpty();
+            return funnelSteps.isEmpty() && cohorts.isEmpty() && quits.isEmpty()
+                    && heatCells.isEmpty() && features.isEmpty();
+        }
+    }
+
+    private static final class FeatureAcc {
+        long uses;
+        long uniqueUsers;
+
+        synchronized void add(long u, long uniq) {
+            uses += u;
+            uniqueUsers += uniq;
+        }
+
+        synchronized FeatureDelta drain() {
+            FeatureDelta d = new FeatureDelta(uses, uniqueUsers);
+            uses = 0;
+            uniqueUsers = 0;
+            return d;
         }
     }
 
@@ -141,16 +179,32 @@ public final class Counters {
     private final ConcurrentHashMap<CohortDayKey, CohortAcc> cohortMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<QuitDayKey, LongAcc> quitMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<HeatCellKey, LongAcc> heatMap = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<FeatureDayKey, FeatureAcc> featureMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Set<Long>> worldDayCells = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Set<String>> serverDayFeatures = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Set<String>> serverDayUnknownCmds = new ConcurrentHashMap<>();
     private final AtomicLong droppedOnOverflow = new AtomicLong();
     private volatile int maxCellsPerWorldPerDay;
+    private volatile int maxFeaturesPerDay;
+    private volatile int maxUnknownCommandsPerDay;
 
     public Counters(int maxCellsPerWorldPerDay) {
+        this(maxCellsPerWorldPerDay, 64, 16);
+    }
+
+    public Counters(int maxCellsPerWorldPerDay, int maxFeaturesPerDay, int maxUnknownCommandsPerDay) {
         this.maxCellsPerWorldPerDay = Math.max(100, maxCellsPerWorldPerDay);
+        this.maxFeaturesPerDay = Math.max(8, maxFeaturesPerDay);
+        this.maxUnknownCommandsPerDay = Math.max(0, maxUnknownCommandsPerDay);
     }
 
     public void setMaxCellsPerWorldPerDay(int maxCellsPerWorldPerDay) {
         this.maxCellsPerWorldPerDay = Math.max(100, maxCellsPerWorldPerDay);
+    }
+
+    public void setFeatureLimits(int maxFeaturesPerDay, int maxUnknownCommandsPerDay) {
+        this.maxFeaturesPerDay = Math.max(8, maxFeaturesPerDay);
+        this.maxUnknownCommandsPerDay = Math.max(0, maxUnknownCommandsPerDay);
     }
 
     public void recordFunnelStep(String funnelFullName, int day, int step, long reached, long timed, long sumSecs, long quitHere) {
@@ -226,6 +280,53 @@ public final class Counters {
         acc.add(delta);
     }
 
+    public void recordFeature(
+            String serverId,
+            int day,
+            String featureFullName,
+            int kind,
+            int segment,
+            long uses,
+            long uniqueUsers
+    ) {
+        if (uses <= 0 && uniqueUsers <= 0) {
+            return;
+        }
+        FeatureDayKey key = new FeatureDayKey(serverId, day, featureFullName, kind, segment);
+        FeatureAcc acc = featureMap.get(key);
+        if (acc == null) {
+            if (featureMap.size() >= MAX_FEATURE_KEYS) {
+                droppedOnOverflow.incrementAndGet();
+                return;
+            }
+            String sdKey = serverId + ":" + day;
+            if (FeatureRegistry.isUnknownCommandKey(featureFullName)) {
+                if (maxUnknownCommandsPerDay <= 0) {
+                    return;
+                }
+                Set<String> cmds = serverDayUnknownCmds.computeIfAbsent(sdKey, ignored -> ConcurrentHashMap.newKeySet());
+                if (!cmds.contains(featureFullName)) {
+                    if (cmds.size() >= maxUnknownCommandsPerDay) {
+                        droppedOnOverflow.incrementAndGet();
+                        return;
+                    }
+                    cmds.add(featureFullName);
+                }
+            } else {
+                Set<String> features = serverDayFeatures.computeIfAbsent(sdKey, ignored -> ConcurrentHashMap.newKeySet());
+                if (!features.contains(featureFullName)) {
+                    if (features.size() >= maxFeaturesPerDay) {
+                        droppedOnOverflow.incrementAndGet();
+                        return;
+                    }
+                    features.add(featureFullName);
+                }
+            }
+            acc = featureMap.computeIfAbsent(key, ignored -> new FeatureAcc());
+        }
+        acc.add(uses, uniqueUsers);
+    }
+
     public Snapshot drain() {
         Map<FunnelStepKey, FunnelDelta> fOut = new HashMap<>();
         funnelMap.forEach((k, acc) -> {
@@ -270,7 +371,21 @@ public final class Counters {
         });
         worldDayCells.keySet().removeIf(wd -> !activeWorldDays.contains(wd) && worldDayCells.size() > 64);
 
-        return new Snapshot(fOut, cOut, qOut, hOut);
+        Map<FeatureDayKey, FeatureDelta> featOut = new HashMap<>();
+        Set<String> activeServerDays = new HashSet<>();
+        featureMap.forEach((k, acc) -> {
+            FeatureDelta d = acc.drain();
+            if (!d.isEmpty()) {
+                featOut.put(k, d);
+                activeServerDays.add(k.serverId() + ":" + k.day());
+            } else {
+                featureMap.remove(k, acc);
+            }
+        });
+        serverDayFeatures.keySet().removeIf(sd -> !activeServerDays.contains(sd) && serverDayFeatures.size() > 64);
+        serverDayUnknownCmds.keySet().removeIf(sd -> !activeServerDays.contains(sd) && serverDayUnknownCmds.size() > 64);
+
+        return new Snapshot(fOut, cOut, qOut, hOut, featOut);
     }
 
     public void mergeBack(Snapshot snapshot) {
@@ -286,6 +401,8 @@ public final class Counters {
                 recordQuit(k.serverId(), k.day(), k.segment(), k.bucket(), k.reason(), v));
         snapshot.heatCells().forEach((k, v) ->
                 recordHeat(k.worldFullName(), k.day(), k.kind(), k.cx(), k.cz(), v));
+        snapshot.features().forEach((k, d) ->
+                recordFeature(k.serverId(), k.day(), k.featureFullName(), k.kind(), k.segment(), d.uses(), d.uniqueUsers()));
     }
 
     public void clearOnOverflow(Snapshot dropped) {
@@ -293,7 +410,7 @@ public final class Counters {
             return;
         }
         long count = dropped.funnelSteps().size() + dropped.cohorts().size()
-                + dropped.quits().size() + dropped.heatCells().size();
+                + dropped.quits().size() + dropped.heatCells().size() + dropped.features().size();
         droppedOnOverflow.addAndGet(count);
     }
 
@@ -311,6 +428,10 @@ public final class Counters {
 
     public int heatKeyCount() {
         return heatMap.size();
+    }
+
+    public int featureKeyCount() {
+        return featureMap.size();
     }
 
     public long droppedOnOverflow() {
