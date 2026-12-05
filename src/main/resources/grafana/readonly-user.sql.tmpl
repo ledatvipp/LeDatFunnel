@@ -1,0 +1,12 @@
+-- LeDatFunnel Read-Only Grafana User
+-- Replace 'CHANGE_ME_STRONG_PASSWORD' before executing on MySQL.
+
+CREATE USER IF NOT EXISTS 'funnel_ro'@'{grafana_host}' IDENTIFIED BY 'CHANGE_ME_STRONG_PASSWORD';
+
+GRANT SELECT ON {t_dict} TO 'funnel_ro'@'{grafana_host}';
+GRANT SELECT ON {t_funnel_day} TO 'funnel_ro'@'{grafana_host}';
+GRANT SELECT ON {t_cohort_day} TO 'funnel_ro'@'{grafana_host}';
+GRANT SELECT ON {t_quit_day} TO 'funnel_ro'@'{grafana_host}';
+GRANT SELECT ON {t_heat} TO 'funnel_ro'@'{grafana_host}';
+
+FLUSH PRIVILEGES;

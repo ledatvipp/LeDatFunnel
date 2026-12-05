@@ -1,0 +1,400 @@
+language-version: 1
+prefix: ''
+
+command:
+  no-permission: '<#FF5A6E>Bạn không có quyền sử dụng lệnh này.'
+  player-only: '<#FF5A6E>Lệnh này chỉ dành cho người chơi.'
+  invalid-usage: '<#FF5A6E>Sai cú pháp. <#BFC7D5>Dùng <white>{usage}'
+  rate-limited: '<#BFC7D5>Thao tác quá nhanh, thử lại sau <#5899EE>{time}s'
+  error: '<#FF5A6E>Đã xảy ra lỗi: <#BFC7D5>{error}'
+  root-phase1:
+    - '<#A8D8EA>LeDatFunnel <dark_gray>· <#BFC7D5>Theo dõi hành vi & chẩn đoán bỏ game'
+    - '<dark_gray> ○ <white>/funnel stats <funnel> [7d|30d|90d] <dark_gray>- <#BFC7D5>Xem phễu theo bước'
+    - '<dark_gray> ○ <white>/funnel churn [7d|30d|90d] [new|returning|all] <dark_gray>- <#BFC7D5>Xem lý do thoát & 5 phút đầu'
+    - '<dark_gray> ○ <white>/funnel heatmap <world> [quit_newbie|quit|death|presence] [7d|14d] <dark_gray>- <#BFC7D5>Top điểm nóng'
+    - '<dark_gray> ○ <white>/funnel debug <dark_gray>- <#BFC7D5>Xem bộ đệm RAM & trạng thái flush'
+    - '<dark_gray> ○ <white>/funnel reload <dark_gray>- <#BFC7D5>Tải lại cấu hình'
+  step:
+    success: '<#55D68A>Đã ghi bước <white>{step}</white> của funnel <white>{funnel}</white> cho <#57C7FF>{player}'
+    ignored: '<#FFA94D>Bước không được ghi nhận <#BFC7D5>(đã đạt trước đó, thiếu bước 1 hoặc người chơi được miễn trừ).'
+    invalid-funnel: '<#FF5A6E>Không tìm thấy funnel <#BFC7D5>{funnel}'
+    invalid-step: '<#FF5A6E>Bước <#BFC7D5>{step} <#FF5A6E>không hợp lệ cho funnel <white>{funnel}'
+    player-not-found: '<#FF5A6E>Không tìm thấy người chơi <#57C7FF>{player}'
+  reload:
+    success: '<#55D68A>Đã tải lại cấu hình LeDatFunnel.'
+    failed: '<#FF5A6E>Tải lại thất bại, vẫn giữ cấu hình cũ. <#BFC7D5>Xem console để biết chi tiết.'
+  grafana:
+    success: '<#55D68A>Đã xuất bộ file Grafana vào <#5899EE>plugins/LeDatFunnel/grafana/<#BFC7D5> ({count} file).'
+    failed: '<#FF5A6E>Xuất Grafana thất bại: <#BFC7D5>{error}'
+
+filter:
+  saved: '<#55D68A>Đã áp dụng bộ lọc mới.'
+  invalid: '<#FF5A6E>Giá trị bộ lọc không hợp lệ.'
+
+stats:
+  not-found: '<#FF5A6E>Không tìm thấy funnel <#BFC7D5>{funnel}'
+  invalid-range: '<#FF5A6E>Khoảng thời gian chỉ nhận <white>7d</white>, <white>30d</white> hoặc <white>90d</white>.'
+  header: '<#A8D8EA>Phễu {funnel} <dark_gray>({range})'
+  summary: '<dark_gray> ○ <white>Bắt đầu: <yellow>{started}</yellow> · Hoàn thành: <#55D68A>{completion}%</#55D68A> · Điểm nghẽn: <#FF5A6E>{bottleneck}'
+  step-line-good: '<dark_gray> ○ <white>Bước {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#55D68A>{from_prev}%</#55D68A>, rớt {lost}, thoát {quit_here}, TB <#5899EE>{avg_time}</#5899EE>)'
+  step-line-warn: '<dark_gray> ○ <white>Bước {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FFA94D>{from_prev}%</#FFA94D>, rớt {lost}, thoát {quit_here}, TB <#5899EE>{avg_time}</#5899EE>)'
+  step-line-bad: '<dark_gray> ○ <white>Bước {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FF5A6E>{from_prev}%</#FF5A6E>, rớt {lost}, thoát {quit_here}, TB <#5899EE>{avg_time}</#5899EE>)'
+  no-data: '<#BFC7D5>Chưa có dữ liệu funnel trong khoảng thời gian này.'
+  no-bottleneck: 'Chưa có'
+
+churn:
+  invalid-segment: '<#FF5A6E>Phân khúc chỉ nhận <white>all</white>, <white>new</white> hoặc <white>returning</white>.'
+  header: '<#A8D8EA>Chẩn đoán thoát game <dark_gray>({range} · {segment})'
+  overview: '<dark_gray> ○ <white>Tổng lượt thoát: <yellow>{total}</yellow> · Thoát sớm dưới 5p: <#FFA94D>{early_pct}%</#FFA94D> · Insight: <#BFC7D5>{insight}'
+  cohort: '<dark_gray> ○ <white>Người mới: <yellow>{new_players}</yellow> · D1: <#55D68A>{d1}%</#55D68A> · D3: <#55D68A>{d3}%</#55D68A> · D7: <#55D68A>{d7}%</#55D68A>'
+  first-five: '<dark_gray> ○ <white>5p đầu: <dark_gray>Rời spawn <yellow>{moved}%</yellow> · Tương tác <yellow>{engaged}%</yellow> · Lệnh/Menu <yellow>{cmd_gui}%</yellow> · Chết sớm <#FF5A6E>{death}%</#FF5A6E>'
+  reason-line: '<dark_gray> ○ <white>{reason}: <yellow>{count}</yellow> <dark_gray>({pct}%)'
+  no-data: '<#BFC7D5>Chưa có dữ liệu thoát game trong khoảng thời gian này.'
+
+heatmap:
+  invalid-layer: '<#FF5A6E>Lớp heatmap chỉ nhận <white>quit_newbie</white>, <white>quit</white>, <white>death</white>, <white>presence</white> hoặc <white>kill</white>.'
+  invalid-range: '<#FF5A6E>Khoảng thời gian heatmap nhận <white>7d</white>, <white>14d</white> hoặc <white>30d</white>.'
+  header: '<#A8D8EA>Điểm nóng {world} <dark_gray>({layer} · {range})'
+  line: '<dark_gray> ○ <white>#{rank} X=<yellow>{x}</yellow> Z=<yellow>{z}</yellow> <dark_gray>(±{half}b) · <yellow>{hits}</yellow> lượt <dark_gray>({pct}%)'
+  no-data: '<#BFC7D5>Chưa có điểm nóng heatmap nào cho world này.'
+  teleported: '<#55D68A>Đã dịch chuyển tới điểm nóng <white>{world} <dark_gray>(<yellow>{x}, {z}</yellow>)'
+  tp-denied: '<#FF5A6E>Bạn không có quyền dịch chuyển tới điểm nóng.'
+  tp-other-server: '<#FFA94D>Điểm nóng này thuộc server khác (<white>{server}</white>), không thể dịch chuyển trực tiếp.'
+  tp-world-missing: '<#FF5A6E>World <white>{world}</white> chưa được tải trên server này.'
+
+debug:
+  lines:
+    - '<#A8D8EA>Trạng thái LeDatFunnel'
+    - '<dark_gray> ○ <white>Server ID: <yellow>{server_id}</yellow> · Phiên online: <yellow>{sessions}</yellow>'
+    - '<dark_gray> ○ <white>Hàng đợi RAM: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat'
+    - '<dark_gray> ○ <white>Flush cuối: <#5899EE>{last_flush}</#5899EE> ({last_duration}ms) · Từ điển: <yellow>{dict_size}</yellow> mục'
+    - '<dark_gray> ○ <white>Lỗi flush liên tiếp: <#FFA94D>{failures}</#FFA94D> · Bỏ qua do tràn bộ đệm: <#FF5A6E>{dropped}</#FF5A6E>'
+    - '<dark_gray> ○ <white>Lỗi DB gần nhất: <#BFC7D5>{last_error}'
+
+report:
+  loading: '<#BFC7D5>Đang tải số liệu...'
+  failed: '<#FF5A6E>Không thể tải báo cáo. <#BFC7D5>Kiểm tra kết nối cơ sở dữ liệu.'
+  na: 'N/A'
+
+insight:
+  funnel-bottleneck: 'Bước {step} "{name}" làm rớt {rate}% người chơi'
+  early-quit-spike: '{rate}% người mới thoát dưới 5 phút (chủ yếu: {reason})'
+  resource-pack-drop: '{rate}% người mới thoát do lỗi hoặc từ chối Resource Pack'
+  spawn-confusion: '{rate}% người mới không rời khu Spawn trong 5 phút đầu'
+  newbie-pvp-churn: '{rate}% người mới thoát ngay sau khi bị PvP giết'
+  slow-step: 'Bước {step} "{name}" mất trung bình {time}, cao bất thường'
+  healthy: 'Chưa phát hiện điểm nghẽn nghiêm trọng'
+  not-enough-data: 'Chưa đủ mẫu (cần tối thiểu {min_sample} lượt)'
+
+reason:
+  normal: 'Thoát bình thường'
+  resource-pack-fail: 'Lỗi / từ chối Resource Pack'
+  kicked-or-timeout: 'Bị kick / mất kết nối'
+  quit-after-pvp-death: 'Thoát ngay sau khi chết PvP'
+  quit-after-pve-death: 'Thoát ngay sau khi chết PvE'
+  zero-progress-idle: 'Đứng im tại Spawn không tương tác'
+  stuck-in-funnel: 'Thoát khi đang làm dở Funnel'
+
+bucket:
+  under-1m: 'Dưới 1 phút'
+  m1-5: '1 - 5 phút'
+  m5-15: '5 - 15 phút'
+  m15-60: '15 - 60 phút'
+  over-60m: 'Trên 60 phút'
+
+layer:
+  presence: 'Mật độ người chơi'
+  death: 'Điểm chết'
+  quit-all: 'Điểm thoát (Tất cả)'
+  quit-newbie: 'Điểm thoát (Người mới)'
+  kill: 'Điểm hạ gục PvP'
+
+segment:
+  all: 'Tất cả'
+  new: 'Người mới'
+  returning: 'Người cũ'
+
+gui:
+  nav:
+    back:
+      name: '<aqua>Quay Lại'
+      lore:
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để về menu trước'
+    prev:
+      name: '<aqua>Trang Trước'
+      lore:
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để về trang {page}'
+    next:
+      name: '<aqua>Trang Sau'
+      lore:
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để sang trang {page}'
+    close:
+      name: '<#FF5A6E>Đóng'
+      lore:
+        - ' '
+        - '<white>Đóng giao diện hiện tại'
+    help:
+      name: '<aqua>Hướng Dẫn'
+      lore:
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem giải thích chỉ số'
+    filter:
+      name: '<aqua>Bộ Lọc'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Khoảng: <yellow>{range}'
+        - '<dark_gray> ○ <white>Server: <yellow>{server}'
+        - '<dark_gray> ○ <white>Phân khúc: <yellow>{segment}'
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để thay đổi bộ lọc'
+  hub:
+    title: 'Funnel Analytics'
+    insight:
+      name: '<aqua>Chẩn Đoán Nhanh'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Cảnh báo: <#FFA94D>{insight}'
+        - '<dark_gray> ○ <white>Thoát sớm dưới 5p: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Retention D1: <#55D68A>{d1}%'
+        - ' '
+        - '<#BFC7D5>Tự động phân tích theo bộ lọc hiện tại'
+    funnels:
+      name: '<aqua>Phễu Hành Trình'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Số funnel theo dõi: <yellow>{count}'
+        - '<dark_gray> ○ <white>Bộ lọc: <yellow>{range} <dark_gray>· <yellow>{server}'
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem chi tiết từng bước'
+    churn:
+      name: '<aqua>Lý Do Thoát & 5p Đầu'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Tổng lượt thoát: <yellow>{total}'
+        - '<dark_gray> ○ <white>Thoát dưới 5 phút: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Rời spawn 5p đầu: <yellow>{moved}%'
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để tìm nguyên nhân bỏ game'
+    heatmap:
+      name: '<aqua>Bản Đồ Nhiệt Server'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>World ghi nhận: <yellow>{worlds}'
+        - '<dark_gray> ○ <white>Lớp dữ liệu: <#BFC7D5>Thoát, Chết, Mật độ'
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem điểm nóng và dịch chuyển'
+  list:
+    title: 'Funnel <dark_gray>›</dark_gray> Danh Sách ({page}/{pages})'
+    mode-onboarding: 'Onboarding (1 lần)'
+    mode-session: 'Session (Lặp lại)'
+    item:
+      name: '<aqua>{name}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Server: <yellow>{server}'
+        - '<dark_gray> ○ <white>Chế độ: <#BFC7D5>{mode}'
+        - '<dark_gray> ○ <white>Số bước: <yellow>{steps}</yellow> · Bắt đầu: <yellow>{started}'
+        - '<dark_gray> ○ <white>Hoàn thành: <#55D68A>{completion}%'
+        - '<dark_gray> ○ <white>Điểm nghẽn: <#FF5A6E>{bottleneck}'
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem biểu đồ phễu'
+    empty:
+      name: '<#BFC7D5>Chưa có funnel nào'
+      lore:
+        - ' '
+        - '<#BFC7D5>Khai báo funnel trong config.yml'
+        - '<#BFC7D5>hoặc cài TurtleTutorial để tự động theo dõi.'
+  detail:
+    title: 'Funnel <dark_gray>›</dark_gray> {funnel} <dark_gray>({page}/{pages})'
+    summary:
+      name: '<aqua>{funnel}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Chế độ: <#BFC7D5>{mode}'
+        - '<dark_gray> ○ <white>Lượt bắt đầu: <yellow>{started}'
+        - '<dark_gray> ○ <white>Tỉ lệ hoàn thành: <#55D68A>{completion}%'
+        - '<dark_gray> ○ <white>Điểm nghẽn: <#FF5A6E>{bottleneck}'
+    insight:
+      name: '<aqua>Chẩn Đoán Phễu'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Nhận xét: <#FFA94D>{insight}'
+        - '<dark_gray> ○ <white>Khoảng thời gian: <yellow>{range}'
+    step:
+      name: '<aqua>Bước {step} <dark_gray>· <white>{name}'
+      lore-top:
+        - ' '
+        - '<dark_gray> ○ <white>Đạt bước: <yellow>{reached}</yellow> lượt'
+        - '<dark_gray> ○ <white>So với bước đầu: <yellow>{from_start}%'
+      rate-good: '<dark_gray> ○ <white>So với bước trước: <#55D68A>{rate}%'
+      rate-warn: '<dark_gray> ○ <white>So với bước trước: <#FFA94D>{rate}%'
+      rate-bad: '<dark_gray> ○ <white>So với bước trước: <#FF5A6E>{rate}%'
+      lore-bottom:
+        - '<dark_gray> ○ <white>Mất ở bước này: <yellow>{lost}</yellow> <dark_gray>(rớt <#FF5A6E>{drop}%</#FF5A6E>)'
+        - '<dark_gray> ○ <white>Thoát game tại bước: <yellow>{quit_here}</yellow> lượt'
+        - '<dark_gray> ○ <white>Thời gian TB tới bước: <#5899EE>{avg_time}'
+        - ' '
+        - '<#BFC7D5>Cohort theo bộ lọc <white>{range}'
+      bottleneck-line: '<#FF5A6E>Điểm nghẽn lớn nhất của phễu'
+  churn:
+    title: 'Thoát Game <dark_gray>›</dark_gray> {segment} <dark_gray>({range})'
+    insight:
+      name: '<aqua>Chẩn Đoán Nguyên Nhân'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Kết luận: <#FFA94D>{insight}'
+        - '<dark_gray> ○ <white>Tổng lượt thoát: <yellow>{total}</yellow> · Dưới 5p: <#FFA94D>{early_pct}%'
+    duration-summary:
+      name: '<aqua>Thời Lượng Phiên'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Dưới 1 phút: <yellow>{b0}</yellow> <dark_gray>({p0}%)'
+        - '<dark_gray> ○ <white>1 - 5 phút: <yellow>{b1}</yellow> <dark_gray>({p1}%)'
+        - '<dark_gray> ○ <white>5 - 15 phút: <yellow>{b2}</yellow> <dark_gray>({p2}%)'
+        - '<dark_gray> ○ <white>15 - 60 phút: <yellow>{b3}</yellow> <dark_gray>({p3}%)'
+        - '<dark_gray> ○ <white>Trên 60 phút: <yellow>{b4}</yellow> <dark_gray>({p4}%)'
+    first-five:
+      name: '<aqua>5 Phút Đầu Người Mới'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Rời khu Spawn: <yellow>{moved}%'
+        - '<dark_gray> ○ <white>Đào / Đánh / Tương tác: <yellow>{engaged}%'
+        - '<dark_gray> ○ <white>Dùng lệnh / Mở menu: <yellow>{cmd_gui}%'
+        - '<dark_gray> ○ <white>Chết sớm trong 5p: <#FF5A6E>{death}%'
+    retention:
+      name: '<aqua>Retention Người Mới'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Người chơi mới: <yellow>{new_players}'
+        - '<dark_gray> ○ <white>Quay lại D1: <#55D68A>{d1}%</#55D68A> <dark_gray>(cohort {d1_cohort})'
+        - '<dark_gray> ○ <white>Quay lại D3: <#55D68A>{d3}%</#55D68A> <dark_gray>(cohort {d3_cohort})'
+        - '<dark_gray> ○ <white>Quay lại D7: <#55D68A>{d7}%</#55D68A> <dark_gray>(cohort {d7_cohort})'
+    rp-kick:
+      name: '<aqua>Lỗi Kỹ Thuật Khi Vào'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Lỗi / từ chối Resource Pack: <#FF5A6E>{rp}</#FF5A6E> <dark_gray>({rp_pct}%)'
+        - '<dark_gray> ○ <white>Bị kick / mất kết nối: <#FFA94D>{kick}</#FFA94D> <dark_gray>({kick_pct}%)'
+    death-quits:
+      name: '<aqua>Thoát Ngay Sau Khi Chết'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Sau khi chết PvP: <#FF5A6E>{pvp}</#FF5A6E> <dark_gray>({pvp_pct}%)'
+        - '<dark_gray> ○ <white>Sau khi chết PvE: <#FFA94D>{pve}</#FFA94D> <dark_gray>({pve_pct}%)'
+    idle-stuck:
+      name: '<aqua>Bỏ Cuộc Do Bị Bí'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Đứng im tại Spawn: <#FFA94D>{idle}</#FFA94D> <dark_gray>({idle_pct}%)'
+        - '<dark_gray> ○ <white>Thoát khi đang dở Funnel: <yellow>{stuck}</yellow> <dark_gray>({stuck_pct}%)'
+        - '<dark_gray> ○ <white>Thoát bình thường: <#BFC7D5>{normal} <dark_gray>({normal_pct}%)'
+    bucket-bar:
+      name: '<aqua>{bucket}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Số lượt thoát: <yellow>{count}'
+        - '<dark_gray> ○ <white>Tỉ lệ: <yellow>{pct}%'
+    segment-toggle:
+      name: '<yellow>Đổi Phân Khúc'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Đang xem: <yellow>{segment}'
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để chuyển Tất cả / Mới / Cũ'
+  heatmap:
+    title: 'Heatmap <dark_gray>›</dark_gray> Chọn World ({page}/{pages})'
+    world-item:
+      name: '<aqua>{world}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Server: <yellow>{server}'
+        - '<dark_gray> ○ <white>Kích thước ô: <yellow>{cell_size}x{cell_size}</yellow> block'
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem các điểm nóng'
+    empty:
+      name: '<#BFC7D5>Chưa có dữ liệu Heatmap'
+      lore:
+        - ' '
+        - '<#BFC7D5>Chưa có ô bản đồ nhiệt nào được flush.'
+    hotspots-title: 'Heatmap <dark_gray>›</dark_gray> {world} <dark_gray>({page}/{pages})'
+    layer-btn:
+      name: '<aqua>{layer}'
+      lore:
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem lớp dữ liệu này'
+    layer-btn-active:
+      name: '<#55D68A>{layer}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Trạng thái: <#55D68A>Đang chọn'
+    hotspot-item:
+      name: '<yellow>Điểm Nóng #{rank}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>World: <yellow>{world}</yellow> <dark_gray>({server})'
+        - '<dark_gray> ○ <white>Tọa độ tâm: <yellow>X={x}</yellow>, <yellow>Z={z}</yellow> <dark_gray>(±{half}b)'
+        - '<dark_gray> ○ <white>Số lượt ghi nhận: <yellow>{hits}</yellow> <dark_gray>({pct}%)'
+        - ' '
+        - '<#A8D8EA>Chuột trái <white>để dịch chuyển tới kiểm tra'
+    hotspot-item-other-server:
+      name: '<#BFC7D5>Điểm Nóng #{rank}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>World: <yellow>{world}</yellow> <dark_gray>({server})'
+        - '<dark_gray> ○ <white>Tọa độ tâm: <yellow>X={x}</yellow>, <yellow>Z={z}</yellow> <dark_gray>(±{half}b)'
+        - '<dark_gray> ○ <white>Số lượt ghi nhận: <yellow>{hits}</yellow> <dark_gray>({pct}%)'
+        - ' '
+        - '<#FFA94D>Thuộc server khác <dark_gray>- <#BFC7D5>không thể TP trực tiếp'
+    hotspots-empty:
+      name: '<#BFC7D5>Không có điểm nóng'
+      lore:
+        - ' '
+        - '<#BFC7D5>Chưa có dữ liệu ở lớp và khoảng thời gian này.'
+
+dialog:
+  filter:
+    title: '<#A8D8EA>Bộ Lọc Phân Tích'
+    body: '<#BFC7D5>Chọn khoảng thời gian, server và phân khúc người chơi.'
+    range: '<white>Khoảng thời gian'
+    server: '<white>Server'
+    server-all: 'Tất cả server'
+    segment: '<white>Phân khúc thoát game'
+    apply: '<#55D68A>Áp Dụng'
+    apply-tooltip: '<#BFC7D5>Lưu bộ lọc và cập nhật dữ liệu'
+    cancel: '<#FF5A6E>Hủy'
+    cancel-tooltip: '<#BFC7D5>Giữ nguyên bộ lọc cũ'
+  help:
+    title: '<#A8D8EA>Giải Thích Chỉ Số LeDatFunnel'
+    body:
+      - '<dark_gray> ○ <white>Onboarding vs Session: <#BFC7D5>Onboarding tính 1 lần/đời theo ngày vào bước 1; Session đếm mỗi lượt chơi.'
+      - '<dark_gray> ○ <white>Điểm nghẽn: <#BFC7D5>Bước làm mất nhiều người chơi nhất (đủ mẫu tối thiểu).'
+      - '<dark_gray> ○ <white>5 phút đầu: <#BFC7D5>Kiểm tra người mới có rời Spawn, tương tác, dùng lệnh hay chết sớm không.'
+      - '<dark_gray> ○ <white>D1 / D3 / D7: <#BFC7D5>% người mới quay lại sau 1, 3, 7 ngày (chỉ tính cohort đủ tuổi).'
+      - '<dark_gray> ○ <white>Heatmap: <#BFC7D5>Gom điểm thoát/chết/mật độ theo ô tọa độ để tìm vị trí gây kẹt.'
+
+bedrock:
+  hub-title: 'LeDatFunnel Analytics'
+  hub-content: 'Bộ lọc: {range} | Server: {server}\nInsight: {insight}\nThoát dưới 5p: {early_pct}% | D1: {d1}%'
+  btn-funnels: 'Phễu Hành Trình ({count})'
+  btn-churn: 'Lý Do Thoát & 5p Đầu ({total})'
+  btn-heatmap: 'Bản Đồ Nhiệt ({worlds})'
+  btn-filter: 'Thay Đổi Bộ Lọc'
+  btn-help: 'Hướng Dẫn Chỉ Số'
+  btn-back: 'Quay Lại'
+  list-title: 'Danh Sách Funnel ({server})'
+  list-content: 'Chọn funnel để xem tỉ lệ đạt và điểm nghẽn:'
+  list-btn: '{name} ({completion}%)'
+  detail-title: '{funnel} ({range})'
+  detail-content: 'Bắt đầu: {started} | Hoàn thành: {completion}% | Điểm nghẽn: {bottleneck}'
+  detail-step-line: 'Bước {step} · {name}: {reached} ({from_prev}%, thoát {quit_here})'
+  churn-title: 'Chẩn Đoán Thoát Game ({range})'
+  churn-content: 'Phân khúc: {segment} | Tổng thoát: {total} (dưới 5p: {early_pct}%)\nMới: {new_players} | D1: {d1}% | D3: {d3}% | D7: {d7}%\n5p đầu: Rời spawn {moved}% | Tương tác {engaged}% | Lệnh/Menu {cmd_gui}% | Chết {death}%\nInsight: {insight}'
+  churn-reason-line: ' - {reason}: {count} ({pct}%)'
+  heatmap-title: 'Bản Đồ Nhiệt ({server})'
+  heatmap-content: 'Chọn world để xem điểm nóng:'
+  hotspots-title: 'Điểm Nóng {world} ({layer})'
+  hotspots-content: 'Chọn điểm nóng cùng server để dịch chuyển tới kiểm tra:'
+  hotspot-btn: '#{rank} X={x}, Z={z} ({hits} lượt)'

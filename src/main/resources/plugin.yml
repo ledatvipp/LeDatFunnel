@@ -1,0 +1,38 @@
+name: LeDatFunnel
+version: '${version}'
+main: com.ledat.funnel.LeDatFunnelPlugin
+api-version: '1.21'
+depend: [LeDatPlatform]
+softdepend: [TurtleTutorial]
+folia-supported: false
+description: Lightweight Roblox-style funnel, churn diagnostics, and server heatmap analytics.
+
+commands:
+  funnel:
+    description: LeDatFunnel analytics dashboard and admin commands
+    usage: /funnel [stats|churn|heatmap|step|grafana|debug|reload]
+    permission: ledatfunnel.view
+
+permissions:
+  ledatfunnel.view:
+    description: View funnel, churn, and heatmap analytics
+    default: op
+  ledatfunnel.step:
+    description: Trigger funnel steps via command
+    default: op
+  ledatfunnel.reload:
+    description: Reload LeDatFunnel configuration and languages
+    default: op
+  ledatfunnel.teleport:
+    description: Teleport to heatmap hotspots from the GUI
+    default: op
+  ledatfunnel.admin:
+    description: Full administrative access to LeDatFunnel
+    default: op
+    children:
+      ledatfunnel.view: true
+      ledatfunnel.reload: true
+      ledatfunnel.teleport: true
+  ledatfunnel.exempt:
+    description: Exclude player from analytics tracking
+    default: false

@@ -1,0 +1,51 @@
+package com.ledat.funnel.core;
+
+import com.ledat.funnel.core.FunnelConfig.CompileResult;
+import com.ledat.funnel.model.FunnelMode;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class FunnelConfigTest {
+
+    @Test
+    void compilesValidConfig() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set("server-id", "boxpvp");
+        yaml.set("timezone", "Asia/Ho_Chi_Minh");
+        yaml.set("time-cap", "24h");
+        yaml.set("session-attempt-timeout", "30m");
+        yaml.set("funnels.arena_run.name", "Arena Run");
+        yaml.set("funnels.arena_run.mode", "session");
+        yaml.set("funnels.arena_run.icon", "IRON_SWORD");
+        yaml.set("funnels.arena_run.steps.1.name", "Enter");
+        yaml.set("funnels.arena_run.steps.1.trigger", "world-enter");
+        yaml.set("funnels.arena_run.steps.1.world", "arena");
+        yaml.set("funnels.arena_run.steps.2.name", "Shop");
+        yaml.set("funnels.arena_run.steps.2.trigger", "command");
+        yaml.set("funnels.arena_run.steps.2.commands", java.util.List.of("/shop"));
+
+        CompileResult result = FunnelConfig.compile(yaml);
+        assertTrue(result.isValid(), () -> String.join(", ", result.errors()));
+        assertEquals(FunnelMode.SESSION, result.config().funnels().get("arena_run").mode());
+        assertEquals(2, result.config().funnels().get("arena_run").stepCount());
+    }
+
+    @Test
+    void reportsClearErrorsForInvalidServerIdAndNonContinuousSteps() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set("server-id", "BAD SERVER!");
+        yaml.set("funnels.bad.steps.1.name", "One");
+        yaml.set("funnels.bad.steps.1.trigger", "first-join");
+        yaml.set("funnels.bad.steps.3.name", "Three");
+        yaml.set("funnels.bad.steps.3.trigger", "external");
+
+        CompileResult result = FunnelConfig.compile(yaml);
+        assertFalse(result.isValid());
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("config.yml > server-id")));
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("missing continuous step 2")));
+    }
+}

@@ -1,0 +1,17 @@
+apiVersion: 1
+
+datasources:
+  - name: LeDatFunnel-MySQL
+    type: mysql
+    access: proxy
+    url: {mysql_host}:3306
+    database: ledat_network
+    user: funnel_ro
+    isDefault: false
+    editable: true
+    secureJsonData:
+      password: ""
+    jsonData:
+      maxOpenConns: 4
+      maxIdleConns: 2
+      connMaxLifetime: 14400

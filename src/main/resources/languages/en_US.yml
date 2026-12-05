@@ -1,0 +1,400 @@
+language-version: 1
+prefix: ''
+
+command:
+  no-permission: '<#FF5A6E>You do not have permission to use this command.'
+  player-only: '<#FF5A6E>This command is player-only.'
+  invalid-usage: '<#FF5A6E>Invalid usage. <#BFC7D5>Use <white>{usage}'
+  rate-limited: '<#BFC7D5>Please wait <#5899EE>{time}s <#BFC7D5>before trying again.'
+  error: '<#FF5A6E>An error occurred: <#BFC7D5>{error}'
+  root-phase1:
+    - '<#A8D8EA>LeDatFunnel <dark_gray>· <#BFC7D5>Behavior funnel & churn diagnostics'
+    - '<dark_gray> ○ <white>/funnel stats <funnel> [7d|30d|90d] <dark_gray>- <#BFC7D5>View funnel steps'
+    - '<dark_gray> ○ <white>/funnel churn [7d|30d|90d] [new|returning|all] <dark_gray>- <#BFC7D5>View quit reasons & first 5m'
+    - '<dark_gray> ○ <white>/funnel heatmap <world> [quit_newbie|quit|death|presence] [7d|14d] <dark_gray>- <#BFC7D5>Top hotspots'
+    - '<dark_gray> ○ <white>/funnel debug <dark_gray>- <#BFC7D5>View RAM buffer & flush status'
+    - '<dark_gray> ○ <white>/funnel reload <dark_gray>- <#BFC7D5>Reload configuration'
+  step:
+    success: '<#55D68A>Recorded step <white>{step}</white> of funnel <white>{funnel}</white> for <#57C7FF>{player}'
+    ignored: '<#FFA94D>Step was ignored <#BFC7D5>(already completed, missing step 1, or player is exempt).'
+    invalid-funnel: '<#FF5A6E>Unknown funnel <#BFC7D5>{funnel}'
+    invalid-step: '<#FF5A6E>Step <#BFC7D5>{step} <#FF5A6E>is invalid for funnel <white>{funnel}'
+    player-not-found: '<#FF5A6E>Player not found: <#57C7FF>{player}'
+  reload:
+    success: '<#55D68A>LeDatFunnel configuration reloaded.'
+    failed: '<#FF5A6E>Reload failed, keeping previous configuration. <#BFC7D5>Check console for details.'
+  grafana:
+    success: '<#55D68A>Exported Grafana pack to <#5899EE>plugins/LeDatFunnel/grafana/<#BFC7D5> ({count} files).'
+    failed: '<#FF5A6E>Grafana export failed: <#BFC7D5>{error}'
+
+filter:
+  saved: '<#55D68A>Filter updated.'
+  invalid: '<#FF5A6E>Invalid filter selection.'
+
+stats:
+  not-found: '<#FF5A6E>Funnel not found: <#BFC7D5>{funnel}'
+  invalid-range: '<#FF5A6E>Range must be <white>7d</white>, <white>30d</white> or <white>90d</white>.'
+  header: '<#A8D8EA>Funnel {funnel} <dark_gray>({range})'
+  summary: '<dark_gray> ○ <white>Started: <yellow>{started}</yellow> · Completion: <#55D68A>{completion}%</#55D68A> · Bottleneck: <#FF5A6E>{bottleneck}'
+  step-line-good: '<dark_gray> ○ <white>Step {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#55D68A>{from_prev}%</#55D68A>, lost {lost}, quit {quit_here}, avg <#5899EE>{avg_time}</#5899EE>)'
+  step-line-warn: '<dark_gray> ○ <white>Step {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FFA94D>{from_prev}%</#FFA94D>, lost {lost}, quit {quit_here}, avg <#5899EE>{avg_time}</#5899EE>)'
+  step-line-bad: '<dark_gray> ○ <white>Step {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FF5A6E>{from_prev}%</#FF5A6E>, lost {lost}, quit {quit_here}, avg <#5899EE>{avg_time}</#5899EE>)'
+  no-data: '<#BFC7D5>No funnel data recorded in this range.'
+  no-bottleneck: 'None'
+
+churn:
+  invalid-segment: '<#FF5A6E>Segment must be <white>all</white>, <white>new</white> or <white>returning</white>.'
+  header: '<#A8D8EA>Quit Diagnostics <dark_gray>({range} · {segment})'
+  overview: '<dark_gray> ○ <white>Total quits: <yellow>{total}</yellow> · Early quit under 5m: <#FFA94D>{early_pct}%</#FFA94D> · Insight: <#BFC7D5>{insight}'
+  cohort: '<dark_gray> ○ <white>New players: <yellow>{new_players}</yellow> · D1: <#55D68A>{d1}%</#55D68A> · D3: <#55D68A>{d3}%</#55D68A> · D7: <#55D68A>{d7}%</#55D68A>'
+  first-five: '<dark_gray> ○ <white>First 5m: <dark_gray>Left spawn <yellow>{moved}%</yellow> · Engaged <yellow>{engaged}%</yellow> · Cmd/Menu <yellow>{cmd_gui}%</yellow> · Early death <#FF5A6E>{death}%</#FF5A6E>'
+  reason-line: '<dark_gray> ○ <white>{reason}: <yellow>{count}</yellow> <dark_gray>({pct}%)'
+  no-data: '<#BFC7D5>No quit data recorded in this range.'
+
+heatmap:
+  invalid-layer: '<#FF5A6E>Heatmap layer must be <white>quit_newbie</white>, <white>quit</white>, <white>death</white>, <white>presence</white> or <white>kill</white>.'
+  invalid-range: '<#FF5A6E>Heatmap range must be <white>7d</white>, <white>14d</white> or <white>30d</white>.'
+  header: '<#A8D8EA>Hotspots {world} <dark_gray>({layer} · {range})'
+  line: '<dark_gray> ○ <white>#{rank} X=<yellow>{x}</yellow> Z=<yellow>{z}</yellow> <dark_gray>(±{half}b) · <yellow>{hits}</yellow> hits <dark_gray>({pct}%)'
+  no-data: '<#BFC7D5>No heatmap hotspots recorded for this world.'
+  teleported: '<#55D68A>Teleported to hotspot in <white>{world} <dark_gray>(<yellow>{x}, {z}</yellow>)'
+  tp-denied: '<#FF5A6E>You do not have permission to teleport to hotspots.'
+  tp-other-server: '<#FFA94D>This hotspot belongs to another server (<white>{server}</white>), cannot teleport directly.'
+  tp-world-missing: '<#FF5A6E>World <white>{world}</white> is not loaded on this server.'
+
+debug:
+  lines:
+    - '<#A8D8EA>LeDatFunnel Status'
+    - '<dark_gray> ○ <white>Server ID: <yellow>{server_id}</yellow> · Active sessions: <yellow>{sessions}</yellow>'
+    - '<dark_gray> ○ <white>RAM buffer: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat'
+    - '<dark_gray> ○ <white>Last flush: <#5899EE>{last_flush}</#5899EE> ({last_duration}ms) · Dict entries: <yellow>{dict_size}</yellow>'
+    - '<dark_gray> ○ <white>Consecutive failures: <#FFA94D>{failures}</#FFA94D> · Dropped on overflow: <#FF5A6E>{dropped}</#FF5A6E>'
+    - '<dark_gray> ○ <white>Last DB error: <#BFC7D5>{last_error}'
+
+report:
+  loading: '<#BFC7D5>Loading analytics...'
+  failed: '<#FF5A6E>Failed to load report. <#BFC7D5>Check database connectivity.'
+  na: 'N/A'
+
+insight:
+  funnel-bottleneck: 'Step {step} "{name}" drops {rate}% of players'
+  early-quit-spike: '{rate}% of new players quit within 5m (top cause: {reason})'
+  resource-pack-drop: '{rate}% of new players quit due to Resource Pack errors or decline'
+  spawn-confusion: '{rate}% of new players never leave Spawn in the first 5 minutes'
+  newbie-pvp-churn: '{rate}% of new players quit right after a PvP death'
+  slow-step: 'Step {step} "{name}" averages {time}, unusually slow'
+  healthy: 'No major drop-off bottlenecks detected'
+  not-enough-data: 'Not enough samples yet (minimum {min_sample} required)'
+
+reason:
+  normal: 'Normal quit'
+  resource-pack-fail: 'Resource Pack error / declined'
+  kicked-or-timeout: 'Kicked / timed out'
+  quit-after-pvp-death: 'Quit after PvP death'
+  quit-after-pve-death: 'Quit after PvE death'
+  zero-progress-idle: 'Idle at Spawn with zero interaction'
+  stuck-in-funnel: 'Quit mid-funnel'
+
+bucket:
+  under-1m: 'Under 1 minute'
+  m1-5: '1 - 5 minutes'
+  m5-15: '5 - 15 minutes'
+  m15-60: '15 - 60 minutes'
+  over-60m: 'Over 60 minutes'
+
+layer:
+  presence: 'Player Presence'
+  death: 'Deaths'
+  quit-all: 'Quits (All)'
+  quit-newbie: 'Quits (New Players)'
+  kill: 'PvP Kills'
+
+segment:
+  all: 'All'
+  new: 'New Players'
+  returning: 'Returning'
+
+gui:
+  nav:
+    back:
+      name: '<aqua>Back'
+      lore:
+        - ' '
+        - '<#A8D8EA>Click <white>to go back'
+    prev:
+      name: '<aqua>Previous Page'
+      lore:
+        - ' '
+        - '<#A8D8EA>Click <white>to open page {page}'
+    next:
+      name: '<aqua>Next Page'
+      lore:
+        - ' '
+        - '<#A8D8EA>Click <white>to open page {page}'
+    close:
+      name: '<#FF5A6E>Close'
+      lore:
+        - ' '
+        - '<white>Close this menu'
+    help:
+      name: '<aqua>Help'
+      lore:
+        - ' '
+        - '<#A8D8EA>Click <white>to view metric definitions'
+    filter:
+      name: '<aqua>Filter'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Range: <yellow>{range}'
+        - '<dark_gray> ○ <white>Server: <yellow>{server}'
+        - '<dark_gray> ○ <white>Segment: <yellow>{segment}'
+        - ' '
+        - '<#A8D8EA>Click <white>to adjust filters'
+  hub:
+    title: 'Funnel Analytics'
+    insight:
+      name: '<aqua>Quick Diagnostics'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Alert: <#FFA94D>{insight}'
+        - '<dark_gray> ○ <white>Early quits under 5m: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>D1 Retention: <#55D68A>{d1}%'
+        - ' '
+        - '<#BFC7D5>Automatically computed from active filter'
+    funnels:
+      name: '<aqua>Player Funnels'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Tracked funnels: <yellow>{count}'
+        - '<dark_gray> ○ <white>Filter: <yellow>{range} <dark_gray>· <yellow>{server}'
+        - ' '
+        - '<#A8D8EA>Click <white>to inspect step drop-offs'
+    churn:
+      name: '<aqua>Quit Reasons & First 5m'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Total quits: <yellow>{total}'
+        - '<dark_gray> ○ <white>Quits under 5m: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Left spawn in 5m: <yellow>{moved}%'
+        - ' '
+        - '<#A8D8EA>Click <white>to diagnose why players leave'
+    heatmap:
+      name: '<aqua>Server Heatmap'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Recorded worlds: <yellow>{worlds}'
+        - '<dark_gray> ○ <white>Layers: <#BFC7D5>Quits, Deaths, Presence'
+        - ' '
+        - '<#A8D8EA>Click <white>to inspect hotspots & teleport'
+  list:
+    title: 'Funnel <dark_gray>›</dark_gray> List ({page}/{pages})'
+    mode-onboarding: 'Onboarding (Once)'
+    mode-session: 'Session (Repeatable)'
+    item:
+      name: '<aqua>{name}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Server: <yellow>{server}'
+        - '<dark_gray> ○ <white>Mode: <#BFC7D5>{mode}'
+        - '<dark_gray> ○ <white>Steps: <yellow>{steps}</yellow> · Started: <yellow>{started}'
+        - '<dark_gray> ○ <white>Completion: <#55D68A>{completion}%'
+        - '<dark_gray> ○ <white>Bottleneck: <#FF5A6E>{bottleneck}'
+        - ' '
+        - '<#A8D8EA>Click <white>to view funnel steps'
+    empty:
+      name: '<#BFC7D5>No funnels found'
+      lore:
+        - ' '
+        - '<#BFC7D5>Define funnels in config.yml'
+        - '<#BFC7D5>or install TurtleTutorial for auto-tracking.'
+  detail:
+    title: 'Funnel <dark_gray>›</dark_gray> {funnel} <dark_gray>({page}/{pages})'
+    summary:
+      name: '<aqua>{funnel}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Mode: <#BFC7D5>{mode}'
+        - '<dark_gray> ○ <white>Started: <yellow>{started}'
+        - '<dark_gray> ○ <white>Completion rate: <#55D68A>{completion}%'
+        - '<dark_gray> ○ <white>Bottleneck: <#FF5A6E>{bottleneck}'
+    insight:
+      name: '<aqua>Funnel Insight'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Finding: <#FFA94D>{insight}'
+        - '<dark_gray> ○ <white>Window: <yellow>{range}'
+    step:
+      name: '<aqua>Step {step} <dark_gray>· <white>{name}'
+      lore-top:
+        - ' '
+        - '<dark_gray> ○ <white>Reached: <yellow>{reached}</yellow> players'
+        - '<dark_gray> ○ <white>From step 1: <yellow>{from_start}%'
+      rate-good: '<dark_gray> ○ <white>From previous step: <#55D68A>{rate}%'
+      rate-warn: '<dark_gray> ○ <white>From previous step: <#FFA94D>{rate}%'
+      rate-bad: '<dark_gray> ○ <white>From previous step: <#FF5A6E>{rate}%'
+      lore-bottom:
+        - '<dark_gray> ○ <white>Lost here: <yellow>{lost}</yellow> <dark_gray>(drop <#FF5A6E>{drop}%</#FF5A6E>)'
+        - '<dark_gray> ○ <white>Quit at this step: <yellow>{quit_here}</yellow> times'
+        - '<dark_gray> ○ <white>Avg time to step: <#5899EE>{avg_time}'
+        - ' '
+        - '<#BFC7D5>Cohort window <white>{range}'
+      bottleneck-line: '<#FF5A6E>Biggest bottleneck in this funnel'
+  churn:
+    title: 'Quit Diagnostics <dark_gray>›</dark_gray> {segment} <dark_gray>({range})'
+    insight:
+      name: '<aqua>Root Cause Insight'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Finding: <#FFA94D>{insight}'
+        - '<dark_gray> ○ <white>Total quits: <yellow>{total}</yellow> · Under 5m: <#FFA94D>{early_pct}%'
+    duration-summary:
+      name: '<aqua>Session Duration'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Under 1m: <yellow>{b0}</yellow> <dark_gray>({p0}%)'
+        - '<dark_gray> ○ <white>1 - 5m: <yellow>{b1}</yellow> <dark_gray>({p1}%)'
+        - '<dark_gray> ○ <white>5 - 15m: <yellow>{b2}</yellow> <dark_gray>({p2}%)'
+        - '<dark_gray> ○ <white>15 - 60m: <yellow>{b3}</yellow> <dark_gray>({p3}%)'
+        - '<dark_gray> ○ <white>Over 60m: <yellow>{b4}</yellow> <dark_gray>({p4}%)'
+    first-five:
+      name: '<aqua>First 5 Minutes (New)'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Left spawn area: <yellow>{moved}%'
+        - '<dark_gray> ○ <white>Broke / fought / engaged: <yellow>{engaged}%'
+        - '<dark_gray> ○ <white>Used command / menu: <yellow>{cmd_gui}%'
+        - '<dark_gray> ○ <white>Died in first 5m: <#FF5A6E>{death}%'
+    retention:
+      name: '<aqua>New Player Retention'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>New players: <yellow>{new_players}'
+        - '<dark_gray> ○ <white>D1 returned: <#55D68A>{d1}%</#55D68A> <dark_gray>(cohort {d1_cohort})'
+        - '<dark_gray> ○ <white>D3 returned: <#55D68A>{d3}%</#55D68A> <dark_gray>(cohort {d3_cohort})'
+        - '<dark_gray> ○ <white>D7 returned: <#55D68A>{d7}%</#55D68A> <dark_gray>(cohort {d7_cohort})'
+    rp-kick:
+      name: '<aqua>Technical Join Issues'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Resource Pack error/decline: <#FF5A6E>{rp}</#FF5A6E> <dark_gray>({rp_pct}%)'
+        - '<dark_gray> ○ <white>Kicked / timed out: <#FFA94D>{kick}</#FFA94D> <dark_gray>({kick_pct}%)'
+    death-quits:
+      name: '<aqua>Rage Quits After Death'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>After PvP death: <#FF5A6E>{pvp}</#FF5A6E> <dark_gray>({pvp_pct}%)'
+        - '<dark_gray> ○ <white>After PvE death: <#FFA94D>{pve}</#FFA94D> <dark_gray>({pve_pct}%)'
+    idle-stuck:
+      name: '<aqua>Confusion & Drop-Offs'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Idle at Spawn: <#FFA94D>{idle}</#FFA94D> <dark_gray>({idle_pct}%)'
+        - '<dark_gray> ○ <white>Quit mid-funnel: <yellow>{stuck}</yellow> <dark_gray>({stuck_pct}%)'
+        - '<dark_gray> ○ <white>Normal quit: <#BFC7D5>{normal} <dark_gray>({normal_pct}%)'
+    bucket-bar:
+      name: '<aqua>{bucket}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Quits: <yellow>{count}'
+        - '<dark_gray> ○ <white>Share: <yellow>{pct}%'
+    segment-toggle:
+      name: '<yellow>Switch Segment'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Current: <yellow>{segment}'
+        - ' '
+        - '<#A8D8EA>Click <white>to cycle All / New / Returning'
+  heatmap:
+    title: 'Heatmap <dark_gray>›</dark_gray> Worlds ({page}/{pages})'
+    world-item:
+      name: '<aqua>{world}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Server: <yellow>{server}'
+        - '<dark_gray> ○ <white>Cell size: <yellow>{cell_size}x{cell_size}</yellow> blocks'
+        - ' '
+        - '<#A8D8EA>Click <white>to inspect hotspots'
+    empty:
+      name: '<#BFC7D5>No Heatmap Data'
+      lore:
+        - ' '
+        - '<#BFC7D5>No heatmap cells have been flushed yet.'
+    hotspots-title: 'Heatmap <dark_gray>›</dark_gray> {world} <dark_gray>({page}/{pages})'
+    layer-btn:
+      name: '<aqua>{layer}'
+      lore:
+        - ' '
+        - '<#A8D8EA>Click <white>to view this layer'
+    layer-btn-active:
+      name: '<#55D68A>{layer}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Status: <#55D68A>Active'
+    hotspot-item:
+      name: '<yellow>Hotspot #{rank}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>World: <yellow>{world}</yellow> <dark_gray>({server})'
+        - '<dark_gray> ○ <white>Center: <yellow>X={x}</yellow>, <yellow>Z={z}</yellow> <dark_gray>(±{half}b)'
+        - '<dark_gray> ○ <white>Hits: <yellow>{hits}</yellow> <dark_gray>({pct}%)'
+        - ' '
+        - '<#A8D8EA>Left-click <white>to teleport and inspect'
+    hotspot-item-other-server:
+      name: '<#BFC7D5>Hotspot #{rank}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>World: <yellow>{world}</yellow> <dark_gray>({server})'
+        - '<dark_gray> ○ <white>Center: <yellow>X={x}</yellow>, <yellow>Z={z}</yellow> <dark_gray>(±{half}b)'
+        - '<dark_gray> ○ <white>Hits: <yellow>{hits}</yellow> <dark_gray>({pct}%)'
+        - ' '
+        - '<#FFA94D>Remote server <dark_gray>- <#BFC7D5>cannot teleport directly'
+    hotspots-empty:
+      name: '<#BFC7D5>No Hotspots'
+      lore:
+        - ' '
+        - '<#BFC7D5>No data recorded for this layer and time range.'
+
+dialog:
+  filter:
+    title: '<#A8D8EA>Analytics Filter'
+    body: '<#BFC7D5>Choose time window, server, and player segment.'
+    range: '<white>Time Window'
+    server: '<white>Server'
+    server-all: 'All Servers'
+    segment: '<white>Churn Segment'
+    apply: '<#55D68A>Apply'
+    apply-tooltip: '<#BFC7D5>Save filter and refresh data'
+    cancel: '<#FF5A6E>Cancel'
+    cancel-tooltip: '<#BFC7D5>Keep current filter'
+  help:
+    title: '<#A8D8EA>LeDatFunnel Metrics Guide'
+    body:
+      - '<dark_gray> ○ <white>Onboarding vs Session: <#BFC7D5>Onboarding counts once per player by step-1 cohort day; Session counts each attempt.'
+      - '<dark_gray> ○ <white>Bottleneck: <#BFC7D5>Step losing the most players (meeting min-sample threshold).'
+      - '<dark_gray> ○ <white>First 5m: <#BFC7D5>Tracks if new players leave Spawn, interact, use commands, or die early.'
+      - '<dark_gray> ○ <white>D1 / D3 / D7: <#BFC7D5>% of new players returning after 1, 3, or 7 days (mature cohorts only).'
+      - '<dark_gray> ○ <white>Heatmap: <#BFC7D5>Aggregates quits, deaths, and presence into grid cells to spot trouble zones.'
+
+bedrock:
+  hub-title: 'LeDatFunnel Analytics'
+  hub-content: 'Filter: {range} | Server: {server}\nInsight: {insight}\nQuits under 5m: {early_pct}% | D1: {d1}%'
+  btn-funnels: 'Funnels ({count})'
+  btn-churn: 'Quit Reasons & 5m ({total})'
+  btn-heatmap: 'Heatmap ({worlds})'
+  btn-filter: 'Change Filter'
+  btn-help: 'Metrics Guide'
+  btn-back: 'Back'
+  list-title: 'Funnels ({server})'
+  list-content: 'Select a funnel to inspect step rates and bottlenecks:'
+  list-btn: '{name} ({completion}%)'
+  detail-title: '{funnel} ({range})'
+  detail-content: 'Started: {started} | Completion: {completion}% | Bottleneck: {bottleneck}'
+  detail-step-line: 'Step {step} · {name}: {reached} ({from_prev}%, quit {quit_here})'
+  churn-title: 'Quit Diagnostics ({range})'
+  churn-content: 'Segment: {segment} | Total quits: {total} (under 5m: {early_pct}%)\nNew: {new_players} | D1: {d1}% | D3: {d3}% | D7: {d7}%\nFirst 5m: Moved {moved}% | Engaged {engaged}% | Cmd/Menu {cmd_gui}% | Death {death}%\nInsight: {insight}'
+  churn-reason-line: ' - {reason}: {count} ({pct}%)'
+  heatmap-title: 'Heatmap ({server})'
+  heatmap-content: 'Select a world to inspect hotspots:'
+  hotspots-title: 'Hotspots {world} ({layer})'
+  hotspots-content: 'Select a local hotspot to teleport and inspect:'
+  hotspot-btn: '#{rank} X={x}, Z={z} ({hits} hits)'

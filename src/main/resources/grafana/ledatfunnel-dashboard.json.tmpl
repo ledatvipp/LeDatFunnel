@@ -1,0 +1,276 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "id": 100,
+      "title": "New Player Cohort & First 5 Minutes",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 1 },
+      "id": 1,
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(SUM(c.new_players), 0) AS new_players FROM {t_cohort_day} c JOIN {t_dict} d ON d.id = c.server_id AND d.kind = 1 WHERE ('$server' = '__ALL__' OR d.name = '$server') AND c.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400)",
+          "refId": "A"
+        }
+      ],
+      "title": "New Players",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "fieldConfig": { "defaults": { "decimals": 1, "max": 100, "min": 0, "unit": "percent" } },
+      "gridPos": { "h": 5, "w": 8, "x": 4, "y": 1 },
+      "id": 2,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT ROUND(COALESCE(100.0 * SUM(CASE WHEN c.day + 1 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.d1_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN c.day + 1 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.new_players ELSE 0 END), 0), 0), 1) AS D1, ROUND(COALESCE(100.0 * SUM(CASE WHEN c.day + 3 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.d3_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN c.day + 3 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.new_players ELSE 0 END), 0), 0), 1) AS D3, ROUND(COALESCE(100.0 * SUM(CASE WHEN c.day + 7 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.d7_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN c.day + 7 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.new_players ELSE 0 END), 0), 0), 1) AS D7 FROM {t_cohort_day} c JOIN {t_dict} d ON d.id = c.server_id AND d.kind = 1 WHERE ('$server' = '__ALL__' OR d.name = '$server') AND c.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400)",
+          "refId": "A"
+        }
+      ],
+      "title": "D1 / D3 / D7 Retention (Mature Cohorts)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "fieldConfig": { "defaults": { "decimals": 1, "max": 100, "min": 0, "unit": "percent" } },
+      "gridPos": { "h": 5, "w": 12, "x": 12, "y": 1 },
+      "id": 3,
+      "options": { "displayMode": "lcd", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT ROUND(COALESCE(100.0 * SUM(c.m5_moved_spawn) / NULLIF(SUM(c.new_players), 0), 0), 1) AS Left_Spawn, ROUND(COALESCE(100.0 * SUM(c.m5_engaged) / NULLIF(SUM(c.new_players), 0), 0), 1) AS Engaged, ROUND(COALESCE(100.0 * SUM(c.m5_used_cmd_gui) / NULLIF(SUM(c.new_players), 0), 0), 1) AS Used_Cmd_Menu, ROUND(COALESCE(100.0 * SUM(c.m5_early_death) / NULLIF(SUM(c.new_players), 0), 0), 1) AS Early_Death FROM {t_cohort_day} c JOIN {t_dict} d ON d.id = c.server_id AND d.kind = 1 WHERE ('$server' = '__ALL__' OR d.name = '$server') AND c.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400)",
+          "refId": "A"
+        }
+      ],
+      "title": "First 5 Minutes Checklist (%)",
+      "type": "bargauge"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 6 },
+      "id": 101,
+      "title": "Roblox-Style Funnel",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 7 },
+      "id": 4,
+      "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "/^reached$/", "values": true } },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT CONCAT(f.step, '. ', COALESCE(NULLIF(SUBSTRING_INDEX(SUBSTRING_INDEX(d.meta, '|', f.step), '|', -1), ''), CONCAT('Step ', f.step))) AS step_name, SUM(f.reached) AS reached FROM {t_funnel_day} f JOIN {t_dict} d ON d.id = f.funnel_id WHERE f.funnel_id = $funnel AND f.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY f.step, d.meta ORDER BY f.step",
+          "refId": "A"
+        }
+      ],
+      "title": "Funnel Progression",
+      "type": "bargauge"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 7 },
+      "id": 5,
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT f.step AS Step, COALESCE(NULLIF(SUBSTRING_INDEX(SUBSTRING_INDEX(d.meta, '|', f.step), '|', -1), ''), CONCAT('Step ', f.step)) AS Name, SUM(f.reached) AS Reached, SUM(f.quit_here) AS Quit_Here, ROUND(COALESCE(SUM(f.sum_secs) / NULLIF(SUM(f.timed), 0), 0), 1) AS Avg_Sec FROM {t_funnel_day} f JOIN {t_dict} d ON d.id = f.funnel_id WHERE f.funnel_id = $funnel AND f.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY f.step, d.meta ORDER BY f.step",
+          "refId": "A"
+        }
+      ],
+      "title": "Step Breakdown & Quit Points",
+      "type": "table"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 15 },
+      "id": 102,
+      "title": "Quit Reason Diagnostics",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 16 },
+      "id": 6,
+      "options": { "orientation": "horizontal" },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE q.reason WHEN 1 THEN 'Resource Pack Fail' WHEN 2 THEN 'Kicked / Timeout' WHEN 3 THEN 'PvP Death Quit' WHEN 4 THEN 'PvE Death Quit' WHEN 5 THEN 'Idle at Spawn' WHEN 6 THEN 'Stuck in Funnel' ELSE 'Normal Quit' END AS Reason, SUM(q.quits) AS Quits FROM {t_quit_day} q JOIN {t_dict} d ON d.id = q.server_id AND d.kind = 1 WHERE ('$server' = '__ALL__' OR d.name = '$server') AND ($segment = -1 OR q.segment = $segment) AND q.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY q.reason ORDER BY Quits DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Quit Reasons",
+      "type": "barchart"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 16 },
+      "id": 7,
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE q.dur_bucket WHEN 0 THEN '<1m' WHEN 1 THEN '1-5m' WHEN 2 THEN '5-15m' WHEN 3 THEN '15-60m' ELSE '60m+' END AS Duration, SUM(q.quits) AS Quits FROM {t_quit_day} q JOIN {t_dict} d ON d.id = q.server_id AND d.kind = 1 WHERE ('$server' = '__ALL__' OR d.name = '$server') AND ($segment = -1 OR q.segment = $segment) AND q.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY q.dur_bucket ORDER BY q.dur_bucket",
+          "refId": "A"
+        }
+      ],
+      "title": "Session Duration Distribution",
+      "type": "barchart"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "fieldConfig": { "defaults": { "max": 100, "min": 0, "unit": "percent" } },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
+      "id": 8,
+      "targets": [
+        {
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT q.day * 86400 - {tz} AS time, ROUND(100.0 * SUM(CASE WHEN q.dur_bucket IN (0,1) THEN q.quits ELSE 0 END) / NULLIF(SUM(q.quits), 0), 1) AS early_quit_pct FROM {t_quit_day} q JOIN {t_dict} d ON d.id = q.server_id AND d.kind = 1 WHERE ('$server' = '__ALL__' OR d.name = '$server') AND ($segment = -1 OR q.segment = $segment) AND q.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY q.day ORDER BY q.day",
+          "refId": "A"
+        }
+      ],
+      "title": "Early Quit (<5m) Trend (%)",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 24 },
+      "id": 103,
+      "title": "Server 2D Spatial Heatmap",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 9, "w": 14, "x": 0, "y": 25 },
+      "id": 9,
+      "options": {
+        "mapping": "manual",
+        "series": [
+          {
+            "pointColor": { "field": "hits", "fixed": "dark-orange" },
+            "pointSize": { "field": "hits", "fixed": 6, "max": 24, "min": 4 },
+            "show": "points",
+            "x": "x",
+            "y": "z"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT h.cx * GREATEST(d.flags, 1) + FLOOR(GREATEST(d.flags, 1) / 2) AS x, h.cz * GREATEST(d.flags, 1) + FLOOR(GREATEST(d.flags, 1) / 2) AS z, SUM(h.hits) AS hits FROM {t_heat} h JOIN {t_dict} d ON d.id = h.world_id WHERE h.world_id = $world AND h.kind = $heat_layer AND h.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY h.cx, h.cz, d.flags ORDER BY hits DESC LIMIT 300",
+          "refId": "A"
+        }
+      ],
+      "title": "2D Heatmap (X vs Z)",
+      "type": "xychart"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 9, "w": 10, "x": 14, "y": 25 },
+      "id": 10,
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT h.cx * GREATEST(d.flags, 1) + FLOOR(GREATEST(d.flags, 1) / 2) AS X, h.cz * GREATEST(d.flags, 1) + FLOOR(GREATEST(d.flags, 1) / 2) AS Z, SUM(h.hits) AS Hits, CONCAT('/tppos ', h.cx * GREATEST(d.flags, 1), ' 100 ', h.cz * GREATEST(d.flags, 1)) AS Teleport FROM {t_heat} h JOIN {t_dict} d ON d.id = h.world_id WHERE h.world_id = $world AND h.kind = $heat_layer AND h.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY h.cx, h.cz, d.flags ORDER BY Hits DESC LIMIT 20",
+          "refId": "A"
+        }
+      ],
+      "title": "Top 20 Hotspots",
+      "type": "table"
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "tags": ["ledatfunnel", "minecraft", "analytics"],
+  "templating": {
+    "list": [
+      {
+        "allValue": "__ALL__",
+        "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+        "includeAll": true,
+        "label": "Server",
+        "name": "server",
+        "query": "SELECT name FROM {t_dict} WHERE kind = 1 ORDER BY name",
+        "refresh": 1,
+        "type": "query"
+      },
+      {
+        "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+        "includeAll": false,
+        "label": "Funnel",
+        "name": "funnel",
+        "query": "SELECT id AS __value, name AS __text FROM {t_dict} WHERE kind = 2 ORDER BY name",
+        "refresh": 1,
+        "type": "query"
+      },
+      {
+        "current": { "selected": true, "text": "All", "value": "-1" },
+        "label": "Segment",
+        "name": "segment",
+        "options": [
+          { "selected": true, "text": "All", "value": "-1" },
+          { "selected": false, "text": "New Players", "value": "0" },
+          { "selected": false, "text": "Returning", "value": "1" }
+        ],
+        "query": "All : -1,New Players : 0,Returning : 1",
+        "type": "custom"
+      },
+      {
+        "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+        "includeAll": false,
+        "label": "World",
+        "name": "world",
+        "query": "SELECT id AS __value, name AS __text FROM {t_dict} WHERE kind = 3 ORDER BY name",
+        "refresh": 1,
+        "type": "query"
+      },
+      {
+        "current": { "selected": true, "text": "Quits (New)", "value": "3" },
+        "label": "Heatmap Layer",
+        "name": "heat_layer",
+        "options": [
+          { "selected": true, "text": "Quits (New)", "value": "3" },
+          { "selected": false, "text": "Quits (All)", "value": "2" },
+          { "selected": false, "text": "Deaths", "value": "1" },
+          { "selected": false, "text": "Presence", "value": "0" },
+          { "selected": false, "text": "PvP Kills", "value": "4" }
+        ],
+        "query": "Quits (New) : 3,Quits (All) : 2,Deaths : 1,Presence : 0,PvP Kills : 4",
+        "type": "custom"
+      }
+    ]
+  },
+  "time": { "from": "now-7d", "to": "now" },
+  "title": "LeDatFunnel Diagnostics",
+  "uid": "ledatfunnel-v3",
+  "version": 1
+}
