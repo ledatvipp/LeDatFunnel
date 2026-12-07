@@ -76,12 +76,12 @@ public final class DeluxeMenusHook implements PluginHook {
                 true
         );
 
-        // ignoreCancelled = false: DeluxeMenus cancels GUI clicks to protect menu items
+        // Must run at LOWEST before DeluxeMenus processes click actions/commands at NORMAL/HIGHEST
         Bukkit.getPluginManager().registerEvent(
                 InventoryClickEvent.class,
                 new Listener() {
                 },
-                EventPriority.MONITOR,
+                EventPriority.LOWEST,
                 (listener, rawEvent) -> {
                     if (!(rawEvent instanceof InventoryClickEvent ev)) {
                         return;
@@ -103,7 +103,7 @@ public final class DeluxeMenusHook implements PluginHook {
                     try {
                         String menuName = (String) getMenuName.invoke(topHolder);
                         String itemTitle = extractItemDisplayName(clicked);
-                        ctx.tracking().recordMenuClick(player, "dm", menuName, itemTitle);
+                        ctx.tracking().recordMenuClick(player, "dm", menuName, ev.getRawSlot(), itemTitle);
                     } catch (Throwable t) {
                         ctx.bridge().warnThrottled(id(), t);
                     }

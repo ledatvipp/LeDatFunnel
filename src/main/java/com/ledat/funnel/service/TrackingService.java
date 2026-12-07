@@ -120,7 +120,16 @@ public final class TrackingService {
         volatile String lastMenuType;
         volatile String lastMenuName;
         volatile String lastMenuItemDisplay;
+        volatile int lastMenuSlot = -1;
         volatile long lastMenuClickMs;
+        volatile String prevMenuType;
+        volatile String prevMenuName;
+        volatile String prevMenuItemDisplay;
+        volatile int prevMenuSlot = -1;
+        volatile long prevMenuClickMs;
+        volatile String lastGenericMenuTitle;
+        volatile String lastGenericItemDisplay;
+        volatile long lastGenericClickMs;
 
         boolean movedFromSpawn;
         boolean engaged;
@@ -1212,6 +1221,16 @@ public final class TrackingService {
     }
 
     public void recordMenuClick(Player player, String provider, String menuName, String itemDisplayName) {
+        recordMenuClick(player, provider, menuName, -1, itemDisplayName);
+    }
+
+    public void recordMenuClick(
+            Player player,
+            String provider,
+            String menuName,
+            int rawSlot,
+            String itemDisplayName
+    ) {
         if (player == null || isExempt(player)) {
             return;
         }
@@ -1224,17 +1243,85 @@ public final class TrackingService {
         String cleanType = "zmenu".equalsIgnoreCase(provider) ? "zmenu" : "dm";
         String cleanMenu = sanitizeMenuName(menuName);
         String cleanItem = MenuEconCatalog.stripColors(itemDisplayName);
+        long nowMs = System.currentTimeMillis();
+
+        // Preserve non-confirm source menu + clicked item before entering a confirm GUI
+        if (isConfirmMenuName(cleanMenu)
+                && session.lastMenuName != null
+                && !session.lastMenuName.isBlank()
+                && !isConfirmMenuName(session.lastMenuName)
+                && (nowMs - session.lastMenuClickMs) <= 25_000L) {
+            session.prevMenuType = session.lastMenuType;
+            session.prevMenuName = session.lastMenuName;
+            session.prevMenuItemDisplay = session.lastMenuItemDisplay;
+            session.prevMenuSlot = session.lastMenuSlot;
+            session.prevMenuClickMs = session.lastMenuClickMs;
+        } else if (!isConfirmMenuName(cleanMenu)
+                && (session.lastMenuClickMs == 0L || (nowMs - session.lastMenuClickMs) > 25_000L)) {
+            session.prevMenuName = null;
+            session.prevMenuItemDisplay = null;
+            session.prevMenuSlot = -1;
+            session.prevMenuClickMs = 0L;
+        }
+
         session.lastMenuType = cleanType;
         session.lastMenuName = cleanMenu;
         session.lastMenuItemDisplay = cleanItem;
-        session.lastMenuClickMs = System.currentTimeMillis();
+        session.lastMenuSlot = rawSlot;
+        session.lastMenuClickMs = nowMs;
 
-        CatalogEntry match = menuCatalog.lookupClick(cleanType, cleanMenu, cleanItem);
+        CatalogEntry match = menuCatalog.lookupClick(cleanType, cleanMenu, rawSlot, cleanItem);
         if (match != null) {
             setPlayerContext(player, match.econKey());
+        } else if (!cleanMenu.isBlank() && !cleanItem.isBlank()) {
+            setPlayerContext(player, cleanType + ":" + MenuEconCatalog.buildMenuItemKeySuffix(cleanMenu, cleanItem));
         } else if (!cleanMenu.isBlank()) {
             setPlayerContext(player, cleanType + ":" + cleanMenu);
         }
+    }
+
+    public void recordGenericGuiClick(Player player, String guiTitle, String itemDisplayName) {
+        if (player == null || isExempt(player)) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        session.usedMenuOrCmd = true;
+        session.engaged = true;
+        String cleanTitle = MenuEconCatalog.stripColors(guiTitle);
+        String cleanItem = MenuEconCatalog.stripColors(itemDisplayName);
+        if (cleanTitle.isBlank() && cleanItem.isBlank()) {
+            return;
+        }
+        session.lastGenericMenuTitle = cleanTitle;
+        session.lastGenericItemDisplay = cleanItem;
+        session.lastGenericClickMs = System.currentTimeMillis();
+    }
+
+    public String[] resolveRecentGenericGui(UUID uuid) {
+        if (uuid == null) {
+            return null;
+        }
+        SessionState session = sessions.get(uuid);
+        if (session == null || (System.currentTimeMillis() - session.lastGenericClickMs) > 6_000L) {
+            return null;
+        }
+        String title = session.lastGenericMenuTitle == null ? "" : session.lastGenericMenuTitle;
+        String item = session.lastGenericItemDisplay == null ? "" : session.lastGenericItemDisplay;
+        if (title.isBlank() && item.isBlank()) {
+            return null;
+        }
+        return new String[] { title, item };
+    }
+
+    private static boolean isConfirmMenuName(String menuName) {
+        if (menuName == null || menuName.isBlank()) {
+            return false;
+        }
+        String low = menuName.toLowerCase(Locale.ROOT);
+        return low.contains("confirm") || low.contains("xac_nhan") || low.contains("xacnhan") || low.contains("verify");
     }
 
     public CatalogEntry resolveRecentMenuEcon(UUID uuid, long absAmount, boolean isEarn) {
@@ -1245,14 +1332,44 @@ public final class TrackingService {
         if (session == null || session.lastMenuName == null || session.lastMenuName.isBlank()) {
             return null;
         }
-        if ((System.currentTimeMillis() - session.lastMenuClickMs) > 4_000L) {
+        long nowMs = System.currentTimeMillis();
+        if ((nowMs - session.lastMenuClickMs) > 6_000L) {
             return null;
         }
-        CatalogEntry byClick = menuCatalog.lookupClick(session.lastMenuType, session.lastMenuName, session.lastMenuItemDisplay);
+        CatalogEntry byClick = menuCatalog.lookupClick(
+                session.lastMenuType, session.lastMenuName, session.lastMenuSlot, session.lastMenuItemDisplay);
         if (byClick != null && (byClick.amount() == 0L || byClick.amount() == absAmount) && byClick.isEarn() == isEarn) {
             return byClick;
         }
-        return menuCatalog.lookupByAmount(session.lastMenuType, session.lastMenuName, absAmount, isEarn);
+        CatalogEntry byAmt = menuCatalog.lookupByAmount(session.lastMenuType, session.lastMenuName, absAmount, isEarn);
+        if (byAmt != null) {
+            return byAmt;
+        }
+
+        boolean hasPrevSource = isConfirmMenuName(session.lastMenuName)
+                && session.prevMenuName != null
+                && !session.prevMenuName.isBlank()
+                && (nowMs - session.prevMenuClickMs) <= 25_000L;
+        if (hasPrevSource) {
+            CatalogEntry prevByClick = menuCatalog.lookupClick(
+                    session.prevMenuType, session.prevMenuName, session.prevMenuSlot, session.prevMenuItemDisplay);
+            if (prevByClick != null && (prevByClick.amount() == 0L || prevByClick.amount() == absAmount)
+                    && prevByClick.isEarn() == isEarn) {
+                return prevByClick;
+            }
+            CatalogEntry prevByAmt = menuCatalog.lookupByAmount(session.prevMenuType, session.prevMenuName, absAmount, isEarn);
+            if (prevByAmt != null) {
+                return prevByAmt;
+            }
+        }
+
+        if (byClick != null && byClick.isEarn() == isEarn) {
+            return byClick;
+        }
+        String srcType = hasPrevSource ? session.prevMenuType : session.lastMenuType;
+        String srcMenu = hasPrevSource ? session.prevMenuName : session.lastMenuName;
+        String srcItem = hasPrevSource ? session.prevMenuItemDisplay : session.lastMenuItemDisplay;
+        return MenuEconCatalog.synthesizeClickEntry(srcType, srcMenu, srcItem, absAmount, isEarn);
     }
 
     public String currentSessionAttemptId(Player player, String funnelKey) {

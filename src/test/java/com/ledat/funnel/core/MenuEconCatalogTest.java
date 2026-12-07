@@ -73,6 +73,70 @@ class MenuEconCatalogTest {
     }
 
     @Test
+    void indexesDeluxeMenusRequirementsTagsZMenuActionListsAndSlots(@TempDir Path tmp) throws Exception {
+        Path dmDir = tmp.resolve("DeluxeMenus/gui_menus");
+        Path zmDir = tmp.resolve("zMenu/inventories");
+        Files.createDirectories(dmDir);
+        Files.createDirectories(zmDir);
+
+        Files.writeString(dmDir.resolve("skills.yml"), """
+                menu_title: '&8Ky Nang'
+                items:
+                  upgrade_pick:
+                    slot: 22
+                    display_name: '&eNâng Cấp Cuốc (Cấp %level%)'
+                    left_click_requirement:
+                      requirements:
+                        pts:
+                          type: has points
+                          amount: 10300
+                    left_click_commands:
+                      - '[takepoints] 10300'
+                      - '[sound] ENTITY_PLAYER_LEVELUP'
+                """, StandardCharsets.UTF_8);
+
+        Files.writeString(zmDir.resolve("crates-shop.yml"), """
+                name: 'Shop Ruong'
+                items:
+                  key_x10:
+                    slot: 14
+                    item:
+                      material: TRIPWIRE_HOOK
+                      name: '<gold>Chìa Khóa Thần Bí x10</gold>'
+                    actions:
+                      - type: player_points
+                        action: take
+                        amount: 850
+                      - type: console_command
+                        commands:
+                          - 'crate key give %player% mythic 10'
+                """, StandardCharsets.UTF_8);
+
+        MenuEconCatalog catalog = new MenuEconCatalog();
+        catalog.reloadFromPluginsDir(tmp.toFile());
+
+        CatalogEntry dmTemplated = catalog.lookupClick("dm", "skills", 22, "Nâng Cấp Cuốc (Cấp 12)");
+        assertNotNull(dmTemplated);
+        assertEquals(10300L, dmTemplated.amount());
+        assertFalse(dmTemplated.isEarn());
+        assertEquals("dm:skills_upgrade_pick", dmTemplated.econKey());
+
+        CatalogEntry dmBySlotOnly = catalog.lookupClick("dm", "skills", 22, "");
+        assertNotNull(dmBySlotOnly);
+        assertEquals(10300L, dmBySlotOnly.amount());
+
+        CatalogEntry zmList = catalog.lookupClick("zmenu", "crates-shop", 14, "Chìa Khóa Thần Bí x10");
+        assertNotNull(zmList);
+        assertEquals(850L, zmList.amount());
+        assertFalse(zmList.isEarn());
+
+        CatalogEntry synth = MenuEconCatalog.synthesizeClickEntry("dm", "custom_shop", "Kiếm Rồng VIP", 500L, false);
+        assertEquals("dm:custom_shop_kiem_rong_vip", synth.econKey());
+        assertTrue(synth.formattedLabel().contains("[DeluxeMenus]"));
+        assertTrue(synth.formattedLabel().contains("(dm:custom_shop)"));
+    }
+
+    @Test
     void stripsColorTagsCleanly() {
         assertEquals("Mua VIP 2", MenuEconCatalog.stripColors("&#FFAA00<#112233>&lMua &fVIP 2</#112233>"));
     }

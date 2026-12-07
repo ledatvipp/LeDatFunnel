@@ -2,16 +2,25 @@ package com.ledat.funnel.hook;
 
 import com.ledat.funnel.core.EconAttribution;
 import com.ledat.funnel.core.EconAttribution.ResolvedEcon;
+import com.ledat.funnel.core.FeatureRegistry;
+import com.ledat.funnel.core.MenuEconCatalog;
 import com.ledat.funnel.core.MenuEconCatalog.CatalogEntry;
 import com.ledat.funnel.core.PlayerPdcCodec;
 import com.ledat.funnel.model.EconFlowKind;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.HookStatus;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.server.ServerCommandEvent;
+import org.bukkit.inventory.BlockInventoryHolder;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.Plugin;
 
 import java.lang.invoke.MethodHandle;
@@ -86,6 +95,77 @@ public final class PlayerPointsHook implements PluginHook {
                 true
         );
 
+        // Capture player-dispatched points commands (/p pay, /p take, etc.) BEFORE execution
+        Bukkit.getPluginManager().registerEvent(
+                PlayerCommandPreprocessEvent.class,
+                new Listener() {
+                },
+                EventPriority.LOWEST,
+                (listener, rawEvent) -> {
+                    if (!(rawEvent instanceof PlayerCommandPreprocessEvent ev)) {
+                        return;
+                    }
+                    String rawMsg = ev.getMessage();
+                    if (rawMsg == null || rawMsg.length() < 2 || rawMsg.charAt(0) != '/') {
+                        return;
+                    }
+                    String cmd = rawMsg.substring(1).trim();
+                    if (looksLikePointsCommand(cmd)) {
+                        String playerCtx = ctx.tracking().recentContext(ev.getPlayer().getUniqueId(), 30);
+                        attribution.recordCommandHint(
+                                cmd,
+                                playerCtx,
+                                targetLower -> ctx.tracking().recentContextByName(targetLower, 30),
+                                System.currentTimeMillis()
+                        );
+                    }
+                },
+                ctx.plugin(),
+                false
+        );
+
+        // Capture clicks in custom plugin GUIs (ShopGUIPlus, LeDatPickaxe, LeDatShop, etc.)
+        Bukkit.getPluginManager().registerEvent(
+                InventoryClickEvent.class,
+                new Listener() {
+                },
+                EventPriority.LOWEST,
+                (listener, rawEvent) -> {
+                    if (!(rawEvent instanceof InventoryClickEvent ev) || !(ev.getWhoClicked() instanceof Player player)) {
+                        return;
+                    }
+                    var top = ev.getView().getTopInventory();
+                    if (top == null || ev.getClickedInventory() != top) {
+                        return;
+                    }
+                    InventoryHolder holder = top.getHolder();
+                    if (holder instanceof Player || holder instanceof BlockInventoryHolder) {
+                        return;
+                    }
+                    if (holder != null) {
+                        String holderName = holder.getClass().getName().toLowerCase(Locale.ROOT);
+                        if (holderName.contains("deluxemenus") || holderName.contains("maxlego08")) {
+                            return;
+                        }
+                    }
+                    ItemStack clicked = ev.getCurrentItem();
+                    if (clicked == null || clicked.getType().isAir()) {
+                        return;
+                    }
+                    String guiKind = holder != null ? holder.getClass().getSimpleName() : "custom_gui";
+                    String itemTitle = "";
+                    ItemMeta meta = clicked.getItemMeta();
+                    if (meta != null && meta.hasDisplayName() && meta.displayName() != null) {
+                        itemTitle = PlainTextComponentSerializer.plainText().serialize(meta.displayName());
+                    }
+                    if (!itemTitle.isBlank() || !"custom_gui".equals(guiKind)) {
+                        ctx.tracking().recordGenericGuiClick(player, guiKind, itemTitle);
+                    }
+                },
+                ctx.plugin(),
+                false
+        );
+
         boolean ok = bridge.registerEvent(
                 id(), cl, "org.black_ixx.playerpoints.event.PlayerPointsChangeEvent", true, ev -> {
                     try {
@@ -113,16 +193,57 @@ public final class PlayerPointsHook implements PluginHook {
                                 System.currentTimeMillis()
                         );
                         long amount = Math.abs((long) change);
-                        CatalogEntry menuMatch = ctx.tracking().resolveRecentMenuEcon(
-                                uuid, amount, change >= 0);
+                        boolean allowMenuOverride = resolved.kind() != EconFlowKind.EARN_PAID
+                                && resolved.kind() != EconFlowKind.P2P_TRANSFER
+                                && (stackTag == null
+                                || "deluxemenus".equals(stackTag)
+                                || "zmenu".equals(stackTag)
+                                || stackTag.startsWith("console:")
+                                || stackTag.startsWith("plugin:"));
+                        CatalogEntry menuMatch = allowMenuOverride
+                                ? ctx.tracking().resolveRecentMenuEcon(uuid, amount, change >= 0)
+                                : null;
                         String finalKey = menuMatch != null ? menuMatch.econKey() : resolved.sourceKey();
                         String finalLabel = menuMatch != null ? menuMatch.formattedLabel() : resolved.displayName();
                         EconFlowKind finalKind = resolved.kind();
+
+                        if (menuMatch == null
+                                && finalKind != EconFlowKind.EARN_PAID
+                                && finalKind != EconFlowKind.P2P_TRANSFER) {
+                            String[] genericGui = ctx.tracking().resolveRecentGenericGui(uuid);
+                            if (genericGui != null) {
+                                String guiTitle = genericGui[0];
+                                String guiItem = genericGui[1];
+                                if (finalKey.startsWith("plugin:other")
+                                        || "unknown".equals(finalKey)
+                                        || "plugin:unknown".equals(finalKey)
+                                        || finalKey.startsWith("console:")) {
+                                    String titlePart = guiTitle.isBlank() ? "custom_gui" : MenuEconCatalog.buildItemSlug(guiTitle);
+                                    finalKey = FeatureRegistry.sanitizeKey(
+                                            "gui:" + MenuEconCatalog.buildMenuItemKeySuffix(titlePart, guiItem));
+                                    finalLabel = "[GUI] " + (guiTitle.isBlank() ? "Menu" : guiTitle)
+                                            + (guiItem.isBlank() ? "" : " - " + guiItem);
+                                } else if (!guiItem.isBlank() && (finalKey.startsWith("shop:")
+                                        || "pickaxe".equals(finalKey)
+                                        || "theforge".equals(finalKey)
+                                        || finalKey.startsWith("auctions")
+                                        || finalKey.startsWith("order:"))) {
+                                    String itemSlug = MenuEconCatalog.buildItemSlug(guiItem);
+                                    if (!itemSlug.isBlank() && !"item".equals(itemSlug)) {
+                                        finalKey = FeatureRegistry.sanitizeKey(finalKey + ":" + itemSlug);
+                                        finalLabel = resolved.displayName() + " - " + guiItem;
+                                    }
+                                }
+                            }
+                        }
+
+                        final String resolvedKey = finalKey;
+                        final String resolvedLabel = finalLabel;
                         boolean isPayer = (menuMatch != null && menuMatch.lpGroup() != null && !menuMatch.isEarn())
                                 || finalKind == EconFlowKind.EARN_PAID;
-                        boolean isChuyenXu = "topup:chuyenxu".equals(finalKey);
+                        boolean isChuyenXu = "topup:chuyenxu".equals(resolvedKey);
                         ctx.runOnPlayerMain(player, p -> {
-                            if (ctx.tracking().recordEcon(p, finalKey, finalKind, finalLabel, amount)) {
+                            if (ctx.tracking().recordEcon(p, resolvedKey, finalKind, resolvedLabel, amount)) {
                                 triggers.incrementAndGet();
                             }
                             if (isPayer) {
@@ -168,7 +289,7 @@ public final class PlayerPointsHook implements PluginHook {
         if (colon > 0 && colon < 20 && c.startsWith("playerpoints:")) {
             c = c.substring(colon + 1);
         }
-        return c.startsWith("p ") || c.startsWith("points ") || c.startsWith("playerpoints ");
+        return c.startsWith("p ") || c.startsWith("pp ") || c.startsWith("points ") || c.startsWith("playerpoints ");
     }
 
     private static String detectCallerPluginTag() {

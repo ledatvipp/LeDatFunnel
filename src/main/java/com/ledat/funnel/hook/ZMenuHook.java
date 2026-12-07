@@ -74,12 +74,12 @@ public final class ZMenuHook implements PluginHook {
         );
 
         if (ok) {
-            // ignoreCancelled = false: zMenu cancels GUI clicks to protect buttons
+            // Must run at LOWEST before zMenu processes click actions at NORMAL/HIGHEST
             Bukkit.getPluginManager().registerEvent(
                     InventoryClickEvent.class,
                     new Listener() {
                     },
-                    EventPriority.MONITOR,
+                    EventPriority.LOWEST,
                     (listener, rawEvent) -> {
                         if (!(rawEvent instanceof InventoryClickEvent ev) || !(ev.getWhoClicked() instanceof Player player)) {
                             return;
@@ -92,7 +92,7 @@ public final class ZMenuHook implements PluginHook {
                         if (clicked == null || clicked.getType().isAir()) {
                             return;
                         }
-                        ctx.tracking().recordMenuClick(player, "zmenu", menuName, extractItemDisplayName(clicked));
+                        ctx.tracking().recordMenuClick(player, "zmenu", menuName, ev.getRawSlot(), extractItemDisplayName(clicked));
                     },
                     ctx.plugin(),
                     false
