@@ -979,8 +979,7 @@ public final class FunnelCommand {
         if (res == null || res.totalQuits() <= 0) {
             return 0.0;
         }
-        long early = res.byBucket().getOrDefault(DurationBucket.UNDER_1M, 0L)
-                + res.byBucket().getOrDefault(DurationBucket.M1_5, 0L);
+        long early = DurationBucket.sumEarlyQuits(res.byBucket());
         return RetentionMath.percentage(early, res.totalQuits());
     }
 
@@ -1011,8 +1010,7 @@ public final class FunnelCommand {
     }
 
     private ChurnReport buildChurnReport(int rangeDays, PlayerSegment segment, ChurnQueryResult res, int minSample) {
-        long early = res.byBucket().getOrDefault(DurationBucket.UNDER_1M, 0L)
-                + res.byBucket().getOrDefault(DurationBucket.M1_5, 0L);
+        long early = DurationBucket.sumEarlyQuits(res.byBucket());
         double earlyPct = RetentionMath.percentage(early, res.totalQuits());
         Insight insight = InsightRules.forChurn(segment, res.totalQuits(), res.byBucket(), res.byReason(), res.cohort(), minSample);
         return new ChurnReport(rangeDays, segment, res.totalQuits(), earlyPct, res.byBucket(), res.byReason(), res.cohort(), insight);

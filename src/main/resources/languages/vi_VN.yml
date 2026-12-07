@@ -52,7 +52,7 @@ stats:
 churn:
   invalid-segment: '<#FF5A6E>Phân khúc chỉ nhận <white>all</white>, <white>new</white> hoặc <white>returning</white>.'
   header: '<#A8D8EA>Chẩn đoán thoát game <dark_gray>({range} · {segment})'
-  overview: '<dark_gray> ○ <white>Tổng lượt thoát: <yellow>{total}</yellow> · Thoát sớm dưới 5p: <#FFA94D>{early_pct}%</#FFA94D> · Insight: <#BFC7D5>{insight}'
+  overview: '<dark_gray> ○ <white>Tổng lượt thoát: <yellow>{total}</yellow> · Thoát sớm dưới 15p: <#FFA94D>{early_pct}%</#FFA94D> · Insight: <#BFC7D5>{insight}'
   cohort: '<dark_gray> ○ <white>Người mới: <yellow>{new_players}</yellow> · D1: <#55D68A>{d1}%</#55D68A> · D3: <#55D68A>{d3}%</#55D68A> · D7: <#55D68A>{d7}%</#55D68A> · D14: <#5899EE>{d14}%</#5899EE> · D30: <#5899EE>{d30}%</#5899EE>'
   first-five: '<dark_gray> ○ <white>5p đầu: <dark_gray>Rời spawn <yellow>{moved}%</yellow> · Tương tác <yellow>{engaged}%</yellow> · Lệnh/Menu <yellow>{cmd_gui}%</yellow> · Chết sớm <#FF5A6E>{death}%</#FF5A6E>'
   reason-line: '<dark_gray> ○ <white>{reason}: <yellow>{count}</yellow> <dark_gray>({pct}%)'
@@ -100,7 +100,7 @@ segments:
   invalid-dim: '<#FF5A6E>Chiều phân khúc chỉ nhận <white>platform</white>, <white>monetization</white>, <white>acquisition</white>, <white>discord</white> hoặc <white>checkin</white>.'
   no-data: '<#BFC7D5>Chưa có dữ liệu phân khúc người chơi trong khoảng thời gian này.'
   header: '<#A8D8EA>Phân Khúc {dim} <dark_gray>({range} · {server}) <dark_gray>- <#FFA94D>{insight}'
-  line: '<dark_gray> ○ <white>{bucket}: <yellow>{active}</yellow> người · TB <yellow>{avg_mins}m</yellow> · Thoát <5p <#FFA94D>{early_pct}%</#FFA94D> · D1 <#55D68A>{d1}%</#55D68A> · D7 <#5899EE>{d7}%</#5899EE> · Nạp <#55D68A>{payer_pct}%</#55D68A>'
+  line: '<dark_gray> ○ <white>{bucket}: <yellow>{active}</yellow> người · TB <yellow>{avg_mins}m</yellow> · Thoát <15p <#FFA94D>{early_pct}%</#FFA94D> · D1 <#55D68A>{d1}%</#55D68A> · D7 <#5899EE>{d7}%</#5899EE> · Nạp <#55D68A>{payer_pct}%</#55D68A>'
 
 feature:
   kind:
@@ -137,7 +137,7 @@ pdc:
 
 insight:
   funnel-bottleneck: 'Bước {step} "{name}" làm rớt {rate}% người chơi'
-  early-quit-spike: '{rate}% người mới thoát dưới 5 phút (chủ yếu: {reason})'
+  early-quit-spike: '{rate}% người mới thoát dưới 15 phút (chủ yếu: {reason})'
   resource-pack-drop: '{rate}% người mới thoát do lỗi hoặc từ chối Resource Pack'
   spawn-confusion: '{rate}% người mới không rời khu Spawn trong 5 phút đầu'
   newbie-pvp-churn: '{rate}% người mới thoát ngay sau khi bị PvP giết'
@@ -246,7 +246,7 @@ gui:
       lore:
         - ' '
         - '<dark_gray> ○ <white>Cảnh báo: <#FFA94D>{insight}'
-        - '<dark_gray> ○ <white>Thoát sớm dưới 5p: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Thoát sớm dưới 15p: <#FFA94D>{early_pct}%'
         - '<dark_gray> ○ <white>Retention D1: <#55D68A>{d1}%'
         - ' '
         - '<#BFC7D5>Tự động phân tích theo bộ lọc hiện tại'
@@ -263,7 +263,7 @@ gui:
       lore:
         - ' '
         - '<dark_gray> ○ <white>Tổng lượt thoát: <yellow>{total}'
-        - '<dark_gray> ○ <white>Thoát dưới 5 phút: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Thoát dưới 15 phút: <#FFA94D>{early_pct}%'
         - '<dark_gray> ○ <white>Rời spawn 5p đầu: <yellow>{moved}%'
         - ' '
         - '<#A8D8EA>Nhấn <white>để tìm nguyên nhân bỏ game'
@@ -360,7 +360,7 @@ gui:
       lore:
         - ' '
         - '<dark_gray> ○ <white>Kết luận: <#FFA94D>{insight}'
-        - '<dark_gray> ○ <white>Tổng lượt thoát: <yellow>{total}</yellow> · Dưới 5p: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Tổng lượt thoát: <yellow>{total}</yellow> · Dưới 15p: <#FFA94D>{early_pct}%'
     duration-summary:
       name: '<aqua>Thời Lượng Phiên'
       lore:
@@ -591,7 +591,7 @@ gui:
         - ' '
         - '<dark_gray> ○ <white>Người dùng hoạt động: <yellow>{active}</yellow> <dark_gray>(Mới: {new_users})'
         - '<dark_gray> ○ <white>Tổng phiên chơi: <yellow>{sessions}</yellow> · TB: <yellow>{avg_mins} phút/phiên'
-        - '<dark_gray> ○ <white>Thoát sớm dưới 5p: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Thoát sớm dưới 15p: <#FFA94D>{early_pct}%'
         - '<dark_gray> ○ <white>Giữ chân D1: <#55D68A>{d1}%</#55D68A> · D7: <#5899EE>{d7}%</#5899EE>'
         - '<dark_gray> ○ <white>Tỉ lệ chuyển đổi Nạp: <#55D68A>{payer_pct}%</#55D68A> <dark_gray>({payers} người nạp)'
     empty:
@@ -625,7 +625,7 @@ dialog:
 
 bedrock:
   hub-title: 'LeDatFunnel Analytics'
-  hub-content: 'Bộ lọc: {range} | Server: {server}\nInsight: {insight}\nThoát dưới 5p: {early_pct}% | D1: {d1}%'
+  hub-content: 'Bộ lọc: {range} | Server: {server}\nInsight: {insight}\nThoát dưới 15p: {early_pct}% | D1: {d1}%'
   btn-funnels: 'Phễu Hành Trình ({count})'
   btn-churn: 'Lý Do Thoát & 5p Đầu ({total})'
   btn-features: 'Tính Năng & Rào Cản ({count})'
@@ -642,7 +642,7 @@ bedrock:
   detail-content: 'Bắt đầu: {started} | Hoàn thành: {completion}% | Điểm nghẽn: {bottleneck}'
   detail-step-line: 'Bước {step} · {name}: {reached} ({from_prev}%, thoát {quit_here})'
   churn-title: 'Chẩn Đoán Thoát Game ({range})'
-  churn-content: 'Phân khúc: {segment} | Tổng thoát: {total} (dưới 5p: {early_pct}%)\nMới: {new_players} | D1: {d1}% | D3: {d3}% | D7: {d7}% | D14: {d14}% | D30: {d30}%\n5p đầu: Rời spawn {moved}% | Tương tác {engaged}% | Lệnh/Menu {cmd_gui}% | Chết {death}%\nInsight: {insight}'
+  churn-content: 'Phân khúc: {segment} | Tổng thoát: {total} (dưới 15p: {early_pct}%)\nMới: {new_players} | D1: {d1}% | D3: {d3}% | D7: {d7}% | D14: {d14}% | D30: {d30}%\n5p đầu: Rời spawn {moved}% | Tương tác {engaged}% | Lệnh/Menu {cmd_gui}% | Chết {death}%\nInsight: {insight}'
   churn-reason-line: ' - {reason}: {count} ({pct}%)'
   heatmap-title: 'Bản Đồ Nhiệt ({server})'
   heatmap-content: 'Chọn world để xem điểm nóng:'
@@ -659,7 +659,7 @@ bedrock:
   btn-economy-toggle: 'Xem tab: {tab}'
   segments-title: 'Phân Khúc · {dim} ({range})'
   segments-content: 'Chiều: {dim}\nInsight: {insight}'
-  segments-line: '{bucket}: {active} người | TB {avg_mins}m | <5p {early_pct}% | D1 {d1}% | Nạp {payer_pct}%'
+  segments-line: '{bucket}: {active} người | TB {avg_mins}m | <15p {early_pct}% | D1 {d1}% | Nạp {payer_pct}%'
 
 player:
   not-found: '<#FFA94D>Chưa có dữ liệu snapshot cho <#57C7FF>{target}<#FFA94D>.'
@@ -674,7 +674,7 @@ trend:
   invalid-range: '<#FF5A6E>Khoảng thời gian trend chỉ nhận <white>7d</white> hoặc <white>14d</white>.'
   no-data: '<#BFC7D5>Chưa có dữ liệu xu hướng cho server này.'
   header: '<#A8D8EA>Xu Hướng {server} <dark_gray>({range} so với kỳ trước)'
-  growth: '<dark_gray> ○ <white>Người mới: <yellow>{new_cur}</yellow> <dark_gray>(kỳ trước {new_prev}, <#5899EE>{new_delta}</#5899EE>) · D1: <#55D68A>{d1_cur}%</#55D68A> ({d1_delta}) · Thoát <5p: <#FFA94D>{early_cur}%</#FFA94D> ({early_delta})'
+  growth: '<dark_gray> ○ <white>Người mới: <yellow>{new_cur}</yellow> <dark_gray>(kỳ trước {new_prev}, <#5899EE>{new_delta}</#5899EE>) · D1: <#55D68A>{d1_cur}%</#55D68A> ({d1_delta}) · Thoát <15p: <#FFA94D>{early_cur}%</#FFA94D> ({early_delta})'
   economy: '<dark_gray> ○ <white>Tiêu PlayerPoints: <yellow>{spend_cur} PP</yellow> <dark_gray>(kỳ trước {spend_prev} PP, <#5899EE>{spend_delta}</#5899EE>) · Tỷ lệ Hút PP (Sink): <#FFA94D>{sink_pct}%</#FFA94D>'
   frictions: '<dark_gray> ○ <white>Top uổn khúc hiện tại: <#FF5A6E>{list}'
   btn-segments-toggle: 'Đổi chiều: {dim}'

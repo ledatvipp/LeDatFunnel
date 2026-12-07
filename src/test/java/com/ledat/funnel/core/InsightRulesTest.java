@@ -41,7 +41,7 @@ class InsightRulesTest {
 
         Insight early = InsightRules.forChurn(
                 PlayerSegment.NEW, 100,
-                Map.of(DurationBucket.M1_5, 50L),
+                Map.of(DurationBucket.M1_5, 25L, DurationBucket.M5_15, 25L),
                 Map.of(QuitReasonCode.ZERO_PROGRESS_IDLE, 40L),
                 CohortReport.EMPTY, 30
         );

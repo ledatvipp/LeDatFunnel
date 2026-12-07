@@ -52,7 +52,7 @@ stats:
 churn:
   invalid-segment: '<#FF5A6E>Segment must be <white>all</white>, <white>new</white> or <white>returning</white>.'
   header: '<#A8D8EA>Quit Diagnostics <dark_gray>({range} · {segment})'
-  overview: '<dark_gray> ○ <white>Total quits: <yellow>{total}</yellow> · Early quit under 5m: <#FFA94D>{early_pct}%</#FFA94D> · Insight: <#BFC7D5>{insight}'
+  overview: '<dark_gray> ○ <white>Total quits: <yellow>{total}</yellow> · Early quit under 15m: <#FFA94D>{early_pct}%</#FFA94D> · Insight: <#BFC7D5>{insight}'
   cohort: '<dark_gray> ○ <white>New players: <yellow>{new_players}</yellow> · D1: <#55D68A>{d1}%</#55D68A> · D3: <#55D68A>{d3}%</#55D68A> · D7: <#55D68A>{d7}%</#55D68A> · D14: <#5899EE>{d14}%</#5899EE> · D30: <#5899EE>{d30}%</#5899EE>'
   first-five: '<dark_gray> ○ <white>First 5m: <dark_gray>Left spawn <yellow>{moved}%</yellow> · Engaged <yellow>{engaged}%</yellow> · Cmd/Menu <yellow>{cmd_gui}%</yellow> · Early death <#FF5A6E>{death}%</#FF5A6E>'
   reason-line: '<dark_gray> ○ <white>{reason}: <yellow>{count}</yellow> <dark_gray>({pct}%)'
@@ -100,7 +100,7 @@ segments:
   invalid-dim: '<#FF5A6E>Dimension must be <white>platform</white>, <white>monetization</white>, <white>acquisition</white>, <white>discord</white> or <white>checkin</white>.'
   no-data: '<#BFC7D5>No cohort segment data recorded in this range.'
   header: '<#A8D8EA>Segment {dim} <dark_gray>({range} · {server}) <dark_gray>- <#FFA94D>{insight}'
-  line: '<dark_gray> ○ <white>{bucket}: <yellow>{active}</yellow> users · avg <yellow>{avg_mins}m</yellow> · <5m <#FFA94D>{early_pct}%</#FFA94D> · D1 <#55D68A>{d1}%</#55D68A> · D7 <#5899EE>{d7}%</#5899EE> · Paid <#55D68A>{payer_pct}%</#55D68A>'
+  line: '<dark_gray> ○ <white>{bucket}: <yellow>{active}</yellow> users · avg <yellow>{avg_mins}m</yellow> · <15m <#FFA94D>{early_pct}%</#FFA94D> · D1 <#55D68A>{d1}%</#55D68A> · D7 <#5899EE>{d7}%</#5899EE> · Paid <#55D68A>{payer_pct}%</#55D68A>'
 
 feature:
   kind:
@@ -137,7 +137,7 @@ pdc:
 
 insight:
   funnel-bottleneck: 'Step {step} "{name}" drops {rate}% of players'
-  early-quit-spike: '{rate}% of new players quit within 5m (top cause: {reason})'
+  early-quit-spike: '{rate}% of new players quit within 15m (top cause: {reason})'
   resource-pack-drop: '{rate}% of new players quit due to Resource Pack errors or decline'
   spawn-confusion: '{rate}% of new players never leave Spawn in the first 5 minutes'
   newbie-pvp-churn: '{rate}% of new players quit right after a PvP death'
@@ -246,7 +246,7 @@ gui:
       lore:
         - ' '
         - '<dark_gray> ○ <white>Alert: <#FFA94D>{insight}'
-        - '<dark_gray> ○ <white>Early quits under 5m: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Early quits under 15m: <#FFA94D>{early_pct}%'
         - '<dark_gray> ○ <white>D1 Retention: <#55D68A>{d1}%'
         - ' '
         - '<#BFC7D5>Automatically computed from active filter'
@@ -263,7 +263,7 @@ gui:
       lore:
         - ' '
         - '<dark_gray> ○ <white>Total quits: <yellow>{total}'
-        - '<dark_gray> ○ <white>Quits under 5m: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Quits under 15m: <#FFA94D>{early_pct}%'
         - '<dark_gray> ○ <white>Left spawn in 5m: <yellow>{moved}%'
         - ' '
         - '<#A8D8EA>Click <white>to diagnose why players leave'
@@ -360,7 +360,7 @@ gui:
       lore:
         - ' '
         - '<dark_gray> ○ <white>Finding: <#FFA94D>{insight}'
-        - '<dark_gray> ○ <white>Total quits: <yellow>{total}</yellow> · Under 5m: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Total quits: <yellow>{total}</yellow> · Under 15m: <#FFA94D>{early_pct}%'
     duration-summary:
       name: '<aqua>Session Duration'
       lore:
@@ -591,7 +591,7 @@ gui:
         - ' '
         - '<dark_gray> ○ <white>Active users: <yellow>{active}</yellow> <dark_gray>(New: {new_users})'
         - '<dark_gray> ○ <white>Sessions: <yellow>{sessions}</yellow> · Avg: <yellow>{avg_mins}m/session'
-        - '<dark_gray> ○ <white>Early quits (<5m): <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Early quits (<15m): <#FFA94D>{early_pct}%'
         - '<dark_gray> ○ <white>Retention D1: <#55D68A>{d1}%</#55D68A> · D7: <#5899EE>{d7}%</#5899EE>'
         - '<dark_gray> ○ <white>Payer conversion: <#55D68A>{payer_pct}%</#55D68A> <dark_gray>({payers} payers)'
     empty:
@@ -625,7 +625,7 @@ dialog:
 
 bedrock:
   hub-title: 'LeDatFunnel Analytics'
-  hub-content: 'Filter: {range} | Server: {server}\nInsight: {insight}\nQuits under 5m: {early_pct}% | D1: {d1}%'
+  hub-content: 'Filter: {range} | Server: {server}\nInsight: {insight}\nQuits under 15m: {early_pct}% | D1: {d1}%'
   btn-funnels: 'Funnels ({count})'
   btn-churn: 'Quit Reasons & 5m ({total})'
   btn-features: 'Features & Friction ({count})'
@@ -642,7 +642,7 @@ bedrock:
   detail-content: 'Started: {started} | Completion: {completion}% | Bottleneck: {bottleneck}'
   detail-step-line: 'Step {step} · {name}: {reached} ({from_prev}%, quit {quit_here})'
   churn-title: 'Quit Diagnostics ({range})'
-  churn-content: 'Segment: {segment} | Total quits: {total} (under 5m: {early_pct}%)\nNew: {new_players} | D1: {d1}% | D3: {d3}% | D7: {d7}% | D14: {d14}% | D30: {d30}%\nFirst 5m: Moved {moved}% | Engaged {engaged}% | Cmd/Menu {cmd_gui}% | Death {death}%\nInsight: {insight}'
+  churn-content: 'Segment: {segment} | Total quits: {total} (under 15m: {early_pct}%)\nNew: {new_players} | D1: {d1}% | D3: {d3}% | D7: {d7}% | D14: {d14}% | D30: {d30}%\nFirst 5m: Moved {moved}% | Engaged {engaged}% | Cmd/Menu {cmd_gui}% | Death {death}%\nInsight: {insight}'
   churn-reason-line: ' - {reason}: {count} ({pct}%)'
   heatmap-title: 'Heatmap ({server})'
   heatmap-content: 'Select a world to inspect hotspots:'
@@ -659,7 +659,7 @@ bedrock:
   btn-economy-toggle: 'Next tab: {tab}'
   segments-title: 'Segments · {dim} ({range})'
   segments-content: 'Dimension: {dim}\nInsight: {insight}'
-  segments-line: '{bucket}: {active} users | avg {avg_mins}m | <5m {early_pct}% | D1 {d1}% | Paid {payer_pct}%'
+  segments-line: '{bucket}: {active} users | avg {avg_mins}m | <15m {early_pct}% | D1 {d1}% | Paid {payer_pct}%'
 
 player:
   not-found: '<#FFA94D>No snapshot recorded for <#57C7FF>{target}<#FFA94D>.'
@@ -674,7 +674,7 @@ trend:
   invalid-range: '<#FF5A6E>Trend range must be <white>7d</white> or <white>14d</white>.'
   no-data: '<#BFC7D5>No trend data recorded for this server.'
   header: '<#A8D8EA>Trend {server} <dark_gray>({range} vs previous period)'
-  growth: '<dark_gray> ○ <white>New players: <yellow>{new_cur}</yellow> <dark_gray>(prev {new_prev}, <#5899EE>{new_delta}</#5899EE>) · D1: <#55D68A>{d1_cur}%</#55D68A> ({d1_delta}) · Early <5m: <#FFA94D>{early_cur}%</#FFA94D> ({early_delta})'
+  growth: '<dark_gray> ○ <white>New players: <yellow>{new_cur}</yellow> <dark_gray>(prev {new_prev}, <#5899EE>{new_delta}</#5899EE>) · D1: <#55D68A>{d1_cur}%</#55D68A> ({d1_delta}) · Early <15m: <#FFA94D>{early_cur}%</#FFA94D> ({early_delta})'
   economy: '<dark_gray> ○ <white>PlayerPoints spent: <yellow>{spend_cur} PP</yellow> <dark_gray>(prev {spend_prev} PP, <#5899EE>{spend_delta}</#5899EE>) · Sink ratio: <#FFA94D>{sink_pct}%</#FFA94D>'
   frictions: '<dark_gray> ○ <white>Top frictions right now: <#FF5A6E>{list}'
   btn-segments-toggle: 'Next dimension: {dim}'

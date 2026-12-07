@@ -67,6 +67,7 @@ import java.util.function.Predicate;
 public final class TrackingService {
 
     public static final long FIVE_MINUTES_SECONDS = 300L;
+    public static final long FIFTEEN_MINUTES_SECONDS = 900L;
     private static final long PDC_ROUTINE_FLUSH_SECONDS = 60L;
 
     public record PdcInspectSnapshot(
@@ -1598,7 +1599,7 @@ public final class TrackingService {
             return;
         }
         long mins = sessionSecs / 60L;
-        long earlyQuit = (countEarlyQuit && sessionSecs < FIVE_MINUTES_SECONDS) ? 1L : 0L;
+        long earlyQuit = (countEarlyQuit && sessionSecs < FIFTEEN_MINUTES_SECONDS) ? 1L : 0L;
         if (mins <= 0L && earlyQuit <= 0L) {
             return;
         }

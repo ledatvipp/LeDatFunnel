@@ -111,8 +111,7 @@ public final class InsightRules {
             );
         }
 
-        long earlyQuits = byBucket.getOrDefault(DurationBucket.UNDER_1M, 0L)
-                + byBucket.getOrDefault(DurationBucket.M1_5, 0L);
+        long earlyQuits = DurationBucket.sumEarlyQuits(byBucket);
         double earlyPct = (earlyQuits * 100.0) / totalQuits;
         if (earlyPct >= 45.0) {
             QuitReasonCode topReason = byReason.entrySet().stream()
