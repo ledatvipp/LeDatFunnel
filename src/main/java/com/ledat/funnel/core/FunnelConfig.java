@@ -456,7 +456,7 @@ public final class FunnelConfig {
         Set<String> paidEconSources = new HashSet<>();
         List<String> rawPaid = yaml.getStringList("economy.paid-sources");
         if (rawPaid.isEmpty() && !yaml.contains("economy.paid-sources")) {
-            paidEconSources.addAll(List.of("topup:chuyenxu", "topup:banking", "topup:napthe"));
+            paidEconSources.addAll(List.of("topup:chuyenxu", "topup:banking", "topup:card", "topup:napthe", "topup:mocnap"));
         } else {
             for (String s : rawPaid) {
                 if (s != null && !s.isBlank()) {

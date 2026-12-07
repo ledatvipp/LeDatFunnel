@@ -10,10 +10,15 @@ import com.ledat.funnel.model.TriggerType;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.plugin.Plugin;
 
 import java.lang.invoke.MethodHandle;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -43,8 +48,12 @@ public final class LeDatTopupHook implements PluginHook {
     private MethodHandle getReferrer;
     private MethodHandle getLatestPendingView;
     private MethodHandle summaryLifetime;
+    private MethodHandle summaryMonthTotal;
     private MethodHandle summaryStreak;
+    private MethodHandle summaryComebackConsumed;
     private MethodHandle pendingStatus;
+    private MethodHandle pendingCouponCode;
+    private MethodHandle guiHolderGetType;
 
     @Override
     public String id() {
@@ -68,12 +77,21 @@ public final class LeDatTopupHook implements PluginHook {
         Class<?> summaryClass = DynamicEventBridge.loadClass(cl, "com.ledata.autotopupbanking.api.PlayerSummary");
         Class<?> pendingViewClass = DynamicEventBridge.loadClass(cl, "com.ledata.autotopupbanking.api.PendingView");
 
+        Class<?> guiHolderClass = DynamicEventBridge.loadClass(cl, "com.ledata.autotopupbanking.gui.GuiHolder");
+        Class<?> guiTypeClass = DynamicEventBridge.loadClass(cl, "com.ledata.autotopupbanking.gui.GuiType");
+
         getPlayerSummary = DynamicEventBridge.findVirtual(apiClass, "getPlayerSummary", CompletableFuture.class, UUID.class);
         getReferrer = DynamicEventBridge.findVirtual(apiClass, "getReferrer", CompletableFuture.class, UUID.class);
         getLatestPendingView = DynamicEventBridge.findVirtual(apiClass, "getLatestPendingView", CompletableFuture.class, UUID.class);
         summaryLifetime = DynamicEventBridge.findVirtual(summaryClass, "lifetimeTotal", long.class);
+        summaryMonthTotal = DynamicEventBridge.findVirtual(summaryClass, "monthTotal", long.class);
         summaryStreak = DynamicEventBridge.findVirtual(summaryClass, "streakCount", int.class);
+        summaryComebackConsumed = DynamicEventBridge.findVirtual(summaryClass, "comebackConsumed", boolean.class);
         pendingStatus = DynamicEventBridge.findAnyVirtual(pendingViewClass, "status", Enum.class);
+        pendingCouponCode = DynamicEventBridge.findVirtual(pendingViewClass, "couponCode", String.class);
+        guiHolderGetType = guiHolderClass != null && guiTypeClass != null
+                ? DynamicEventBridge.findAnyVirtual(guiHolderClass, "getType", guiTypeClass)
+                : null;
 
         if (apiClass == null || getPlayerSummary == null || summaryLifetime == null) {
             return new HookStatus(id(), pluginName(), HookStatus.State.FAILED, "AutoTopupBankingApi mismatch", 0L);
@@ -104,7 +122,57 @@ public final class LeDatTopupHook implements PluginHook {
             }
         });
 
-        return new HookStatus(id(), pluginName(), HookStatus.State.ACTIVE, "AutoTopupBankingApi (5 steps + segments)", 0L);
+        // Observe Topup / Card / ChuyenXu GUI clicks (e.g. opened via NPC or menu without command)
+        Bukkit.getPluginManager().registerEvent(
+                InventoryClickEvent.class,
+                new Listener() {
+                },
+                EventPriority.MONITOR,
+                (listener, rawEvent) -> {
+                    if (!(rawEvent instanceof InventoryClickEvent ev)) {
+                        return;
+                    }
+                    if (!(ev.getWhoClicked() instanceof Player player)) {
+                        return;
+                    }
+                    InventoryHolder holder = ev.getView().getTopInventory().getHolder();
+                    if (holder == null) {
+                        return;
+                    }
+                    String holderName = holder.getClass().getName();
+                    if (!holderName.startsWith("com.ledata.autotopupbanking.")) {
+                        return;
+                    }
+                    String guiTag = "";
+                    if (guiHolderGetType != null) {
+                        try {
+                            Object gType = guiHolderGetType.invoke(holder);
+                            if (gType != null) {
+                                guiTag = gType.toString().toUpperCase(Locale.ROOT);
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    touchedTopup.put(player.getUniqueId(), Boolean.TRUE);
+                    ctx.tracking().recordFeature(player, "topup_open", FeatureKind.ADOPTION, "Mở menu Nạp (/topup)");
+                    ctx.tracking().recordStep(player, FUNNEL_KEY, 1, funnelDef);
+                    if (guiTag.contains("CARD")) {
+                        ctx.tracking().setPlayerContext(player, "topup:card");
+                        ctx.tracking().recordFeature(player, "topup_card", FeatureKind.ADOPTION, "Nạp thẻ cào (/topup)");
+                    } else if (guiTag.contains("TRANSFER") || guiTag.contains("CHUYENXU")) {
+                        ctx.tracking().setPlayerContext(player, "topup:chuyenxu");
+                        ctx.tracking().recordFeature(player, "chuyenxu_gui_open", FeatureKind.ADOPTION, "Mở GUI Chuyển Xu");
+                        ctx.tracking().recordStep(player, FUNNEL_KEY, 5, funnelDef);
+                    } else {
+                        ctx.tracking().setPlayerContext(player, "topup:banking");
+                    }
+                    triggers.incrementAndGet();
+                },
+                ctx.plugin(),
+                false
+        );
+
+        return new HookStatus(id(), pluginName(), HookStatus.State.ACTIVE, "AutoTopupBankingApi (GUI + Card/Bank + Comeback)", 0L);
     }
 
     @Override
@@ -174,8 +242,10 @@ public final class LeDatTopupHook implements PluginHook {
     private void handleSummary(UUID uuid, Object summary, HookContext ctx) {
         try {
             long lifetime = (long) summaryLifetime.invoke(summary);
+            long monthTotal = summaryMonthTotal != null ? (long) summaryMonthTotal.invoke(summary) : 0L;
             int streak = summaryStreak != null ? (int) summaryStreak.invoke(summary) : 0;
-            if (lifetime <= 0L) {
+            boolean comebackConsumed = summaryComebackConsumed != null && (boolean) summaryComebackConsumed.invoke(summary);
+            if (lifetime <= 0L && monthTotal <= 0L) {
                 return;
             }
             int flags = PlayerPdcCodec.BIT_PAYER | (streak > 1 ? PlayerPdcCodec.BIT_REPEAT_PAYER : 0);
@@ -185,6 +255,9 @@ public final class LeDatTopupHook implements PluginHook {
                 ctx.tracking().recordStep(p, FUNNEL_KEY, 3, funnelDef);
                 if (streak > 1) {
                     ctx.tracking().recordStep(p, FUNNEL_KEY, 4, funnelDef);
+                }
+                if (comebackConsumed) {
+                    ctx.tracking().recordFeature(p, "topup_comeback", FeatureKind.ADOPTION, "Ưu đãi Comeback Topup");
                 }
                 triggers.incrementAndGet();
             });
@@ -201,8 +274,13 @@ public final class LeDatTopupHook implements PluginHook {
             if (status == null) {
                 return;
             }
+            String couponCode = pendingCouponCode != null ? (String) pendingCouponCode.invoke(pendingView) : null;
+            boolean hasCoupon = couponCode != null && !couponCode.isBlank();
             String name = status.name();
             ctx.runOnPlayerMain(uuid, p -> {
+                if (hasCoupon) {
+                    ctx.tracking().recordFeature(p, "topup_coupon", FeatureKind.ADOPTION, "Áp dụng Coupon nạp xu");
+                }
                 switch (name) {
                     case "PENDING" -> {
                         ctx.tracking().recordStep(p, FUNNEL_KEY, 2, funnelDef);

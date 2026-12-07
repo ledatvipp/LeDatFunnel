@@ -17,6 +17,8 @@ class EconAttributionTest {
     void classifiesStackClassesCleanly() {
         assertEquals("topup:chuyenxu",
                 EconAttribution.classifyStackClass("org.ledat.leDatChuyenXuBackend.service.RewardService"));
+        assertEquals("topup:chuyenxu",
+                EconAttribution.classifyStackClass("org.ledat.leDatChuyenXuLobby.ChuyenXuCommand"));
         assertEquals("crates",
                 EconAttribution.classifyStackClass("su.nightexpress.excellentcrates.opening.OpeningManager"));
         assertEquals("zmenu",

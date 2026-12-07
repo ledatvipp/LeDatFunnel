@@ -5,6 +5,7 @@ import com.ledat.funnel.core.EconAttribution.ResolvedEcon;
 import com.ledat.funnel.core.MenuEconCatalog.CatalogEntry;
 import com.ledat.funnel.core.PlayerPdcCodec;
 import com.ledat.funnel.model.EconFlowKind;
+import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.HookStatus;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -117,13 +118,26 @@ public final class PlayerPointsHook implements PluginHook {
                         String finalKey = menuMatch != null ? menuMatch.econKey() : resolved.sourceKey();
                         String finalLabel = menuMatch != null ? menuMatch.formattedLabel() : resolved.displayName();
                         EconFlowKind finalKind = resolved.kind();
-                        boolean paidRank = menuMatch != null && menuMatch.lpGroup() != null && !menuMatch.isEarn();
+                        boolean isPayer = (menuMatch != null && menuMatch.lpGroup() != null && !menuMatch.isEarn())
+                                || finalKind == EconFlowKind.EARN_PAID;
+                        boolean isChuyenXu = "topup:chuyenxu".equals(finalKey);
                         ctx.runOnPlayerMain(player, p -> {
                             if (ctx.tracking().recordEcon(p, finalKey, finalKind, finalLabel, amount)) {
                                 triggers.incrementAndGet();
                             }
-                            if (paidRank) {
+                            if (isPayer) {
                                 ctx.tracking().updatePlayerProfile(p, PlayerPdcCodec.BIT_PAYER, 0);
+                            }
+                            if (isChuyenXu) {
+                                ctx.tracking().recordFeature(
+                                        p,
+                                        "chuyenxu_received",
+                                        FeatureKind.ADOPTION,
+                                        "Nhận Chuyển Xu vào cụm"
+                                );
+                                if (ctx.tracking().isTrackedFunnel(LeDatTopupHook.FUNNEL_KEY)) {
+                                    ctx.tracking().recordStep(p, LeDatTopupHook.FUNNEL_KEY, 5, null);
+                                }
                             }
                         });
                     } catch (Throwable t) {

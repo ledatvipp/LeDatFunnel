@@ -64,7 +64,10 @@ class FeatureRegistryTest {
                 "client:bedrock", "client:lunar", "client:badlion",
                 "client:feather", "client:labymod", "client:fabric",
                 "client:forge", "client:vanilla", "client:other", "client:unknown",
-                "milestone:first_craft", "milestone:xp_level_10", "social:chat"
+                "milestone:first_craft", "milestone:xp_level_10", "social:chat",
+                "topup_card", "topup_coupon", "topup_comeback", "topup_vip_tier",
+                "chuyenxu_gui_open", "chuyenxu_received",
+                "friction:chuyenxu_failed", "friction:chuyenxu_expired"
         );
         for (String key : keys) {
             String clean = FeatureRegistry.sanitizeKey(key);

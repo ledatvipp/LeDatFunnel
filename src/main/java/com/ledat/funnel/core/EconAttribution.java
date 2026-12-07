@@ -31,6 +31,7 @@ public final class EconAttribution {
 
     private static final List<PrefixRule> STACK_RULES = List.of(
             new PrefixRule("org.ledat.leDatChuyenXuBackend.", "topup:chuyenxu", "Nạp xu (Chuyển Xu)"),
+            new PrefixRule("org.ledat.leDatChuyenXuLobby.", "topup:chuyenxu", "Nạp xu (Chuyển Xu)"),
             new PrefixRule("com.ledata.autotopupbanking.", "topup:banking", "Nạp xu (Banking)"),
             new PrefixRule("fr.maxlego08.menu.", "zmenu", "zMenu"),
             new PrefixRule("com.extendedclip.deluxemenus.", "deluxemenus", "DeluxeMenus"),
@@ -99,6 +100,7 @@ public final class EconAttribution {
     private static final Map<String, String> TAG_LABELS = Map.ofEntries(
             Map.entry("topup:chuyenxu", "Nạp xu (Chuyển Xu)"),
             Map.entry("topup:banking", "Nạp xu (Banking)"),
+            Map.entry("topup:card", "Nạp xu (Thẻ cào)"),
             Map.entry("p2p:send", "Chuyển xu (/p pay)"),
             Map.entry("p2p:receive", "Nhận xu (/p pay)"),
             Map.entry("crates", "Mở hòm Crates"),

@@ -91,7 +91,9 @@ economy:
   paid-sources:
     - "topup:chuyenxu"
     - "topup:banking"
+    - "topup:card"
     - "topup:napthe"
+    - "topup:mocnap"
 
 features:
   enabled: true
