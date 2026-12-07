@@ -14,6 +14,8 @@ command:
     - '<dark_gray> ○ <white>/funnel features [7d|30d|90d] [adoption|friction] <dark_gray>- <#BFC7D5>View feature adoption & friction'
     - '<dark_gray> ○ <white>/funnel economy [7d|30d|90d] [all|free|paid|spend] <dark_gray>- <#BFC7D5>View PlayerPoints flow & velocity'
     - '<dark_gray> ○ <white>/funnel segments [7d|30d|90d] [platform|monetization|acquisition|discord|checkin] <dark_gray>- <#BFC7D5>Compare Roblox-style cohorts'
+    - '<dark_gray> ○ <white>/funnel player <name> <dark_gray>- <#BFC7D5>Inspect last quit reason & return status'
+    - '<dark_gray> ○ <white>/funnel trend [7d|14d] <dark_gray>- <#BFC7D5>Compare growth, PP spend & frictions'
     - '<dark_gray> ○ <white>/funnel heatmap <world> [quit_newbie|quit|death|presence] [7d|14d] <dark_gray>- <#BFC7D5>Top hotspots'
     - '<dark_gray> ○ <white>/funnel hooks <dark_gray>- <#BFC7D5>View active plugin auto-hooks'
     - '<dark_gray> ○ <white>/funnel pdc <info|reset|migrate> [player] <dark_gray>- <#BFC7D5>Inspect or migrate PDC v5'
@@ -658,4 +660,21 @@ bedrock:
   segments-title: 'Segments · {dim} ({range})'
   segments-content: 'Dimension: {dim}\nInsight: {insight}'
   segments-line: '{bucket}: {active} users | avg {avg_mins}m | <5m {early_pct}% | D1 {d1}% | Paid {payer_pct}%'
+
+player:
+  not-found: '<#FFA94D>No snapshot recorded for <#57C7FF>{target}<#FFA94D>.'
+  header: '<#A8D8EA>Player Behavior Profile <#57C7FF>{player} <dark_gray>({clusters} servers)'
+  status-online: '<#55D68A>Currently online'
+  status-returned: '<#55D68A>Returned after {gap}'
+  status-not-returned: '<#FF5A6E>Has not returned ({ago} ago)'
+  status-active-only: '<#5899EE>Joined (no quit recorded yet)'
+  entry-line: '<dark_gray> ○ <white>[{server}] {status} <dark_gray>· <white>Last quit: <yellow>{quit_time}</yellow> ({duration}) · Reason: <#FFA94D>{reason}</#FFA94D> <dark_gray>[ctx: {context}, world: {world}, ping: {ping}ms] · Sessions: <yellow>{sessions}</yellow> ({playtime}m, streak {streak}d) · {brand} · Funnel: {funnel} · Recent quits: {history_count}'
+
+trend:
+  invalid-range: '<#FF5A6E>Trend range must be <white>7d</white> or <white>14d</white>.'
+  no-data: '<#BFC7D5>No trend data recorded for this server.'
+  header: '<#A8D8EA>Trend {server} <dark_gray>({range} vs previous period)'
+  growth: '<dark_gray> ○ <white>New players: <yellow>{new_cur}</yellow> <dark_gray>(prev {new_prev}, <#5899EE>{new_delta}</#5899EE>) · D1: <#55D68A>{d1_cur}%</#55D68A> ({d1_delta}) · Early <5m: <#FFA94D>{early_cur}%</#FFA94D> ({early_delta})'
+  economy: '<dark_gray> ○ <white>PlayerPoints spent: <yellow>{spend_cur} PP</yellow> <dark_gray>(prev {spend_prev} PP, <#5899EE>{spend_delta}</#5899EE>) · Sink ratio: <#FFA94D>{sink_pct}%</#FFA94D>'
+  frictions: '<dark_gray> ○ <white>Top frictions right now: <#FF5A6E>{list}'
   btn-segments-toggle: 'Next dimension: {dim}'

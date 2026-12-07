@@ -11,6 +11,7 @@ import com.ledat.funnel.storage.FunnelRepository.EconBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.FeatureBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.FunnelBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.HeatBatchItem;
+import com.ledat.funnel.storage.FunnelRepository.PlayerSnapBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.QuitBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.ResolvedBatch;
 import com.ledat.funnel.storage.FunnelRepository.SegmentBatchItem;
@@ -258,6 +259,11 @@ public final class FlushService {
                 pending.add(ensureDict(FunnelRepository.KIND_SERVER, k.serverId(), 0, ""));
             }
         }
+        for (Counters.PlayerSnapKey k : snapshot.playerSnaps().keySet()) {
+            if (!serverIds.containsKey(k.serverId())) {
+                pending.add(ensureDict(FunnelRepository.KIND_SERVER, k.serverId(), 0, ""));
+            }
+        }
         return pending.isEmpty()
                 ? CompletableFuture.completedFuture(null)
                 : CompletableFuture.allOf(pending.toArray(CompletableFuture[]::new));
@@ -339,7 +345,15 @@ public final class FlushService {
                 segments.add(new SegmentBatchItem(sid, k.day(), k.dim(), k.bucket(), e.getValue()));
             }
         }
-        return new ResolvedBatch(funnels, cohorts, quits, heats, features, econs, segments);
+        List<PlayerSnapBatchItem> playerSnaps = new ArrayList<>(snapshot.playerSnaps().size());
+        for (Map.Entry<Counters.PlayerSnapKey, Counters.PlayerSnapData> e : snapshot.playerSnaps().entrySet()) {
+            Counters.PlayerSnapKey k = e.getKey();
+            Integer sid = serverIds.get(k.serverId());
+            if (sid != null) {
+                playerSnaps.add(new PlayerSnapBatchItem(sid, k.playerUuid(), e.getValue()));
+            }
+        }
+        return new ResolvedBatch(funnels, cohorts, quits, heats, features, econs, segments, playerSnaps);
     }
 
     private void handleFlushFailure(Counters.Snapshot snapshot, Throwable error) {

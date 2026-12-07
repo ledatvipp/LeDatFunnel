@@ -1,5 +1,6 @@
 package com.ledat.funnel.core;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -22,6 +23,7 @@ public final class Counters {
     public static final int MAX_FEATURE_KEYS = 4_000;
     public static final int MAX_ECON_KEYS = 4_000;
     public static final int MAX_SEGMENT_KEYS = 2_000;
+    public static final int MAX_PLAYER_SNAP_KEYS = 4_000;
 
     public record FunnelStepKey(String funnelFullName, int day, int step) {
     }
@@ -42,6 +44,30 @@ public final class Counters {
     }
 
     public record SegmentDayKey(String serverId, int day, int dim, int bucket) {
+    }
+
+    public record PlayerSnapKey(String serverId, String playerUuid) {
+    }
+
+    public record PlayerSnapData(
+            String playerName,
+            int firstDay,
+            long lastJoinEpoch,
+            long lastQuitEpoch,
+            int lastSessionSecs,
+            int totalSessions,
+            int totalPlaytimeMins,
+            int playStreak,
+            int lastQuitReason,
+            String lastQuitContext,
+            String lastWorld,
+            int lastPingMs,
+            String clientBrand,
+            int profileFlags,
+            String activeFunnel,
+            int activeStep,
+            String recentQuits
+    ) {
     }
 
     public record FunnelDelta(
@@ -130,7 +156,8 @@ public final class Counters {
             Map<HeatCellKey, Long> heatCells,
             Map<FeatureDayKey, FeatureDelta> features,
             Map<EconDayKey, EconDelta> econs,
-            Map<SegmentDayKey, SegmentDelta> segments
+            Map<SegmentDayKey, SegmentDelta> segments,
+            Map<PlayerSnapKey, PlayerSnapData> playerSnaps
     ) {
         public Snapshot(
                 Map<FunnelStepKey, FunnelDelta> funnelSteps,
@@ -138,7 +165,7 @@ public final class Counters {
                 Map<QuitDayKey, Long> quits,
                 Map<HeatCellKey, Long> heatCells
         ) {
-            this(funnelSteps, cohorts, quits, heatCells, Map.of(), Map.of(), Map.of());
+            this(funnelSteps, cohorts, quits, heatCells, Map.of(), Map.of(), Map.of(), Map.of());
         }
 
         public Snapshot(
@@ -148,7 +175,7 @@ public final class Counters {
                 Map<HeatCellKey, Long> heatCells,
                 Map<FeatureDayKey, FeatureDelta> features
         ) {
-            this(funnelSteps, cohorts, quits, heatCells, features, Map.of(), Map.of());
+            this(funnelSteps, cohorts, quits, heatCells, features, Map.of(), Map.of(), Map.of());
         }
 
         public Snapshot(
@@ -159,12 +186,25 @@ public final class Counters {
                 Map<FeatureDayKey, FeatureDelta> features,
                 Map<EconDayKey, EconDelta> econs
         ) {
-            this(funnelSteps, cohorts, quits, heatCells, features, econs, Map.of());
+            this(funnelSteps, cohorts, quits, heatCells, features, econs, Map.of(), Map.of());
+        }
+
+        public Snapshot(
+                Map<FunnelStepKey, FunnelDelta> funnelSteps,
+                Map<CohortDayKey, CohortDelta> cohorts,
+                Map<QuitDayKey, Long> quits,
+                Map<HeatCellKey, Long> heatCells,
+                Map<FeatureDayKey, FeatureDelta> features,
+                Map<EconDayKey, EconDelta> econs,
+                Map<SegmentDayKey, SegmentDelta> segments
+        ) {
+            this(funnelSteps, cohorts, quits, heatCells, features, econs, segments, Map.of());
         }
 
         public boolean isEmpty() {
             return funnelSteps.isEmpty() && cohorts.isEmpty() && quits.isEmpty()
-                    && heatCells.isEmpty() && features.isEmpty() && econs.isEmpty() && segments.isEmpty();
+                    && heatCells.isEmpty() && features.isEmpty() && econs.isEmpty()
+                    && segments.isEmpty() && playerSnaps.isEmpty();
         }
     }
 
@@ -340,6 +380,7 @@ public final class Counters {
     private final ConcurrentHashMap<FeatureDayKey, FeatureAcc> featureMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<EconDayKey, EconAcc> econMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<SegmentDayKey, SegmentAcc> segmentMap = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<PlayerSnapKey, PlayerSnapData> playerSnapMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Set<Long>> worldDayCells = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Set<String>> serverDayFeatures = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Set<String>> serverDayUnknownCmds = new ConcurrentHashMap<>();
@@ -597,6 +638,60 @@ public final class Counters {
         acc.add(activeUsers, newUsers, d1Returned, d7Returned, sessions, playtimeMinutes, earlyQuits, payers);
     }
 
+    public void recordPlayerSnapshot(String serverId, String playerUuid, PlayerSnapData incoming) {
+        if (serverId == null || serverId.isBlank() || playerUuid == null || playerUuid.isBlank() || incoming == null) {
+            return;
+        }
+        PlayerSnapKey key = new PlayerSnapKey(serverId, playerUuid);
+        if (!playerSnapMap.containsKey(key) && playerSnapMap.size() >= MAX_PLAYER_SNAP_KEYS) {
+            droppedOnOverflow.incrementAndGet();
+            return;
+        }
+        playerSnapMap.compute(key, (ignored, prev) -> prev == null ? incoming : mergePlayerSnapshots(prev, incoming));
+    }
+
+    private static PlayerSnapData mergePlayerSnapshots(PlayerSnapData prev, PlayerSnapData next) {
+        boolean nextHasQuit = next.lastQuitEpoch() > 0L;
+        long quitEpoch = nextHasQuit ? next.lastQuitEpoch() : prev.lastQuitEpoch();
+        int sessSecs = nextHasQuit ? next.lastSessionSecs() : prev.lastSessionSecs();
+        int quitReason = nextHasQuit ? next.lastQuitReason() : prev.lastQuitReason();
+        String quitCtx = nextHasQuit ? next.lastQuitContext() : prev.lastQuitContext();
+        int ping = nextHasQuit ? next.lastPingMs() : (next.lastPingMs() > 0 ? next.lastPingMs() : prev.lastPingMs());
+        String brand = (next.clientBrand() != null && !next.clientBrand().isBlank()) ? next.clientBrand() : prev.clientBrand();
+
+        String mergedQuits = prev.recentQuits();
+        if (nextHasQuit) {
+            String nextToken = next.recentQuits();
+            if (nextToken != null && !nextToken.isBlank()) {
+                for (PlayerSnapshotCodec.RecentQuit rq : PlayerSnapshotCodec.parseRecentQuits(nextToken)) {
+                    mergedQuits = PlayerSnapshotCodec.appendRecentQuit(mergedQuits, rq);
+                }
+            } else {
+                mergedQuits = PlayerSnapshotCodec.appendRecentQuit(mergedQuits,
+                        new PlayerSnapshotCodec.RecentQuit(quitEpoch, sessSecs, quitReason, next.lastWorld(), quitCtx));
+            }
+        }
+        return new PlayerSnapData(
+                (next.playerName() != null && !next.playerName().isBlank()) ? next.playerName() : prev.playerName(),
+                next.firstDay() != 0 ? next.firstDay() : prev.firstDay(),
+                Math.max(prev.lastJoinEpoch(), next.lastJoinEpoch()),
+                quitEpoch,
+                sessSecs,
+                Math.max(prev.totalSessions(), next.totalSessions()),
+                Math.max(prev.totalPlaytimeMins(), next.totalPlaytimeMins()),
+                Math.max(prev.playStreak(), next.playStreak()),
+                quitReason,
+                quitCtx != null ? quitCtx : "",
+                (next.lastWorld() != null && !next.lastWorld().isBlank()) ? next.lastWorld() : prev.lastWorld(),
+                ping,
+                brand != null ? brand : "",
+                next.profileFlags() | prev.profileFlags(),
+                (next.activeFunnel() != null && !next.activeFunnel().isBlank()) ? next.activeFunnel() : prev.activeFunnel(),
+                Math.max(0, next.activeStep()),
+                mergedQuits != null ? mergedQuits : ""
+        );
+    }
+
     public Snapshot drain() {
         Map<FunnelStepKey, FunnelDelta> fOut = new HashMap<>();
         funnelMap.forEach((k, acc) -> {
@@ -678,7 +773,15 @@ public final class Counters {
             }
         });
 
-        return new Snapshot(fOut, cOut, qOut, hOut, featOut, econOut, segOut);
+        Map<PlayerSnapKey, PlayerSnapData> snapOut = new HashMap<>();
+        for (PlayerSnapKey key : new ArrayList<>(playerSnapMap.keySet())) {
+            PlayerSnapData data = playerSnapMap.remove(key);
+            if (data != null) {
+                snapOut.put(key, data);
+            }
+        }
+
+        return new Snapshot(fOut, cOut, qOut, hOut, featOut, econOut, segOut, snapOut);
     }
 
     public void mergeBack(Snapshot snapshot) {
@@ -706,6 +809,8 @@ public final class Counters {
                 recordSegment(k.serverId(), k.day(), k.dim(), k.bucket(),
                         d.activeUsers(), d.newUsers(), d.d1Returned(), d.d7Returned(),
                         d.sessions(), d.playtimeMinutes(), d.earlyQuits(), d.payers()));
+        snapshot.playerSnaps().forEach((k, d) ->
+                recordPlayerSnapshot(k.serverId(), k.playerUuid(), d));
     }
 
     public void clearOnOverflow(Snapshot dropped) {
@@ -715,7 +820,7 @@ public final class Counters {
         long count = dropped.funnelSteps().size() + dropped.cohorts().size()
                 + dropped.quits().size() + dropped.heatCells().size()
                 + dropped.features().size() + dropped.econs().size()
-                + dropped.segments().size();
+                + dropped.segments().size() + dropped.playerSnaps().size();
         droppedOnOverflow.addAndGet(count);
     }
 

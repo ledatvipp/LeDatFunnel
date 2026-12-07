@@ -14,6 +14,8 @@ command:
     - '<dark_gray> ○ <white>/funnel features [7d|30d|90d] [adoption|friction] <dark_gray>- <#BFC7D5>Xem tính năng & rào cản'
     - '<dark_gray> ○ <white>/funnel economy [7d|30d|90d] [all|free|paid|spend] <dark_gray>- <#BFC7D5>Xem dòng tiền & tốc độ PlayerPoints'
     - '<dark_gray> ○ <white>/funnel segments [7d|30d|90d] [platform|monetization|acquisition|discord|checkin] <dark_gray>- <#BFC7D5>So sánh phân khúc Roblox-style'
+    - '<dark_gray> ○ <white>/funnel player <tên> <dark_gray>- <#BFC7D5>Tra cứu lý do thoát & trạng thái quay lại'
+    - '<dark_gray> ○ <white>/funnel trend [7d|14d] <dark_gray>- <#BFC7D5>Xu hướng tăng trưởng, PP & uổn khúc'
     - '<dark_gray> ○ <white>/funnel heatmap <world> [quit_newbie|quit|death|presence] [7d|14d] <dark_gray>- <#BFC7D5>Top điểm nóng'
     - '<dark_gray> ○ <white>/funnel hooks <dark_gray>- <#BFC7D5>Xem trạng thái auto-hook các plugin'
     - '<dark_gray> ○ <white>/funnel pdc <info|reset|migrate> [player] <dark_gray>- <#BFC7D5>Kiểm tra/nâng cấp PDC v5'
@@ -658,4 +660,21 @@ bedrock:
   segments-title: 'Phân Khúc · {dim} ({range})'
   segments-content: 'Chiều: {dim}\nInsight: {insight}'
   segments-line: '{bucket}: {active} người | TB {avg_mins}m | <5p {early_pct}% | D1 {d1}% | Nạp {payer_pct}%'
+
+player:
+  not-found: '<#FFA94D>Chưa có dữ liệu snapshot cho <#57C7FF>{target}<#FFA94D>.'
+  header: '<#A8D8EA>Hồ sơ hành vi <#57C7FF>{player} <dark_gray>({clusters} cụm)'
+  status-online: '<#55D68A>Đang online'
+  status-returned: '<#55D68A>Đã quay lại sau {gap}'
+  status-not-returned: '<#FF5A6E>Chưa quay lại ({ago} trước)'
+  status-active-only: '<#5899EE>Mới vào lần đầu (chưa ghi nhận thoát)'
+  entry-line: '<dark_gray> ○ <white>[{server}] {status} <dark_gray>· <white>Thoát: <yellow>{quit_time}</yellow> ({duration}) · Lý do: <#FFA94D>{reason}</#FFA94D> <dark_gray>[ctx: {context}, world: {world}, ping: {ping}ms] · Phiên: <yellow>{sessions}</yellow> ({playtime}p, streak {streak}d) · {brand} · Funnel: {funnel} · Lịch sử thoát: {history_count}'
+
+trend:
+  invalid-range: '<#FF5A6E>Khoảng thời gian trend chỉ nhận <white>7d</white> hoặc <white>14d</white>.'
+  no-data: '<#BFC7D5>Chưa có dữ liệu xu hướng cho server này.'
+  header: '<#A8D8EA>Xu Hướng {server} <dark_gray>({range} so với kỳ trước)'
+  growth: '<dark_gray> ○ <white>Người mới: <yellow>{new_cur}</yellow> <dark_gray>(kỳ trước {new_prev}, <#5899EE>{new_delta}</#5899EE>) · D1: <#55D68A>{d1_cur}%</#55D68A> ({d1_delta}) · Thoát <5p: <#FFA94D>{early_cur}%</#FFA94D> ({early_delta})'
+  economy: '<dark_gray> ○ <white>Tiêu PlayerPoints: <yellow>{spend_cur} PP</yellow> <dark_gray>(kỳ trước {spend_prev} PP, <#5899EE>{spend_delta}</#5899EE>) · Tỷ lệ Hút PP (Sink): <#FFA94D>{sink_pct}%</#FFA94D>'
+  frictions: '<dark_gray> ○ <white>Top uổn khúc hiện tại: <#FF5A6E>{list}'
   btn-segments-toggle: 'Đổi chiều: {dim}'

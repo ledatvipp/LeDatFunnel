@@ -14,6 +14,8 @@ import com.ledat.funnel.core.MenuEconCatalog.CatalogEntry;
 import com.ledat.funnel.core.PlayerPdcCodec;
 import com.ledat.funnel.core.PlayerPdcCodec.FunnelProgress;
 import com.ledat.funnel.core.PlayerPdcCodec.PdcState;
+import com.ledat.funnel.core.PlayerSnapshotCodec;
+import com.ledat.funnel.core.PlayerSnapshotCodec.RecentQuit;
 import com.ledat.funnel.core.QuitClassifier;
 import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.hook.AuthMeLobbyHook;
@@ -134,6 +136,7 @@ public final class TrackingService {
         long currentWorldEnterEpochSec;
         volatile boolean chattedThisSession;
         volatile boolean clientBrandRecorded;
+        volatile String clientBrand = "";
 
         String activeFunnelFullName;
         int activeStep;
@@ -488,6 +491,7 @@ public final class TrackingService {
         if (hm != null) {
             hm.pollPlayer(player);
         }
+        emitJoinSnapshot(player, session, cfg, loc.getWorld() != null ? loc.getWorld().getName() : "");
         // Delay 40 ticks so Paper/Geyser receives the client brand channel packet cleanly.
         foliaBridge.runAtEntityLater(player, () -> {
             if (player.isOnline()) {
@@ -589,6 +593,35 @@ public final class TrackingService {
         if (session.newPlayer) {
             recordHeatPoint(loc, today, HeatLayer.QUIT_NEWBIE, false);
         }
+
+        String quitWorld = loc.getWorld() != null ? loc.getWorld().getName() : session.currentWorldName;
+        String quitCtx = (session.lastContextTag != null && (now - session.lastContextEpochSec) <= 300L)
+                ? session.lastContextTag : "";
+        int clampedSecs = (int) Math.min(Integer.MAX_VALUE, sessionSecs);
+        int clampedPing = Math.max(0, Math.min(65535, pingMs));
+        String quitToken = PlayerSnapshotCodec.formatEntry(
+                new RecentQuit(now, clampedSecs, reasonCode.id(), quitWorld, quitCtx)
+        );
+        counters.recordPlayerSnapshot(cfg.serverId(), player.getUniqueId().toString(),
+                new Counters.PlayerSnapData(
+                        player.getName(),
+                        session.firstDay,
+                        session.joinEpochSec,
+                        now,
+                        clampedSecs,
+                        session.totalSessions,
+                        session.totalPlaytimeMins,
+                        session.playStreak,
+                        reasonCode.id(),
+                        quitCtx,
+                        quitWorld != null ? quitWorld : "",
+                        clampedPing,
+                        session.clientBrand != null ? session.clientBrand : "",
+                        session.profileFlags,
+                        session.activeFunnelFullName != null ? session.activeFunnelFullName : "",
+                        session.activeStep,
+                        quitToken
+                ));
 
         if (session.pdcDirty) {
             flushPdc(player, session, true, now);
@@ -1787,7 +1820,35 @@ public final class TrackingService {
         }
         session.clientBrandRecorded = true;
         String key = ClientBrandClassifier.classify(brand, isBedrock);
+        session.clientBrand = key;
         recordFeature(player, key, FeatureKind.ADOPTION, FeatureRegistry.defaultDisplayName(key));
+        emitJoinSnapshot(player, session, config, session.currentWorldName);
+    }
+
+    private void emitJoinSnapshot(Player player, SessionState session, CompiledConfig cfg, String worldName) {
+        if (player == null || session == null || cfg == null) {
+            return;
+        }
+        counters.recordPlayerSnapshot(cfg.serverId(), player.getUniqueId().toString(),
+                new Counters.PlayerSnapData(
+                        player.getName(),
+                        session.firstDay,
+                        session.joinEpochSec,
+                        0L,
+                        0,
+                        session.totalSessions,
+                        session.totalPlaytimeMins,
+                        session.playStreak,
+                        0,
+                        "",
+                        worldName != null ? worldName : "",
+                        0,
+                        session.clientBrand != null ? session.clientBrand : "",
+                        session.profileFlags,
+                        session.activeFunnelFullName != null ? session.activeFunnelFullName : "",
+                        session.activeStep,
+                        ""
+                ));
     }
 
     private void checkWorldBounce(

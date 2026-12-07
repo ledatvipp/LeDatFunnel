@@ -62,6 +62,32 @@ public final class FunnelRepository {
     public record SegmentBatchItem(int serverId, int day, int dim, int bucket, Counters.SegmentDelta delta) {
     }
 
+    public record PlayerSnapBatchItem(int serverId, String playerUuid, Counters.PlayerSnapData data) {
+    }
+
+    public record PlayerSnapshotRow(
+            String serverName,
+            String playerUuid,
+            String playerName,
+            int firstDay,
+            long lastJoinEpoch,
+            long lastQuitEpoch,
+            int lastSessionSecs,
+            int totalSessions,
+            int totalPlaytimeMins,
+            int playStreak,
+            int lastQuitReason,
+            String lastQuitContext,
+            String lastWorld,
+            int lastPingMs,
+            String clientBrand,
+            int profileFlags,
+            String activeFunnel,
+            int activeStep,
+            String recentQuits
+    ) {
+    }
+
     public record ResolvedBatch(
             List<FunnelBatchItem> funnels,
             List<CohortBatchItem> cohorts,
@@ -69,7 +95,8 @@ public final class FunnelRepository {
             List<HeatBatchItem> heats,
             List<FeatureBatchItem> features,
             List<EconBatchItem> econs,
-            List<SegmentBatchItem> segments
+            List<SegmentBatchItem> segments,
+            List<PlayerSnapBatchItem> playerSnaps
     ) {
         public ResolvedBatch(
                 List<FunnelBatchItem> funnels,
@@ -77,7 +104,7 @@ public final class FunnelRepository {
                 List<QuitBatchItem> quits,
                 List<HeatBatchItem> heats
         ) {
-            this(funnels, cohorts, quits, heats, List.of(), List.of(), List.of());
+            this(funnels, cohorts, quits, heats, List.of(), List.of(), List.of(), List.of());
         }
 
         public ResolvedBatch(
@@ -87,7 +114,7 @@ public final class FunnelRepository {
                 List<HeatBatchItem> heats,
                 List<FeatureBatchItem> features
         ) {
-            this(funnels, cohorts, quits, heats, features, List.of(), List.of());
+            this(funnels, cohorts, quits, heats, features, List.of(), List.of(), List.of());
         }
 
         public ResolvedBatch(
@@ -98,12 +125,25 @@ public final class FunnelRepository {
                 List<FeatureBatchItem> features,
                 List<EconBatchItem> econs
         ) {
-            this(funnels, cohorts, quits, heats, features, econs, List.of());
+            this(funnels, cohorts, quits, heats, features, econs, List.of(), List.of());
+        }
+
+        public ResolvedBatch(
+                List<FunnelBatchItem> funnels,
+                List<CohortBatchItem> cohorts,
+                List<QuitBatchItem> quits,
+                List<HeatBatchItem> heats,
+                List<FeatureBatchItem> features,
+                List<EconBatchItem> econs,
+                List<SegmentBatchItem> segments
+        ) {
+            this(funnels, cohorts, quits, heats, features, econs, segments, List.of());
         }
 
         public boolean isEmpty() {
             return funnels.isEmpty() && cohorts.isEmpty() && quits.isEmpty()
-                    && heats.isEmpty() && features.isEmpty() && econs.isEmpty() && segments.isEmpty();
+                    && heats.isEmpty() && features.isEmpty() && econs.isEmpty()
+                    && segments.isEmpty() && playerSnaps.isEmpty();
         }
     }
 
@@ -164,6 +204,7 @@ public final class FunnelRepository {
     private final String tFeatureDay;
     private final String tEconDay;
     private final String tSegmentDay;
+    private final String tPlayerSnap;
 
     public FunnelRepository(DatabaseProvider database) {
         this(database, "ledatfunnel");
@@ -179,6 +220,7 @@ public final class FunnelRepository {
         this.tFeatureDay = database.tableName(pluginId, "fn_feature_day");
         this.tEconDay = database.tableName(pluginId, "fn_econ_day");
         this.tSegmentDay = database.tableName(pluginId, "fn_segment_day");
+        this.tPlayerSnap = database.tableName(pluginId, "fn_player_snapshot");
     }
 
     public String tableDict() {
@@ -211,6 +253,10 @@ public final class FunnelRepository {
 
     public String tableSegmentDay() {
         return tSegmentDay;
+    }
+
+    public String tablePlayerSnapshot() {
+        return tPlayerSnap;
     }
 
     private boolean isSqlite() {
@@ -303,6 +349,28 @@ public final class FunnelRepository {
                             + "early_quits INTEGER NOT NULL DEFAULT 0,"
                             + "payers INTEGER NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (server_id, day, dim, bucket))");
+                    st.execute("CREATE TABLE IF NOT EXISTS " + tPlayerSnap + " ("
+                            + "server_id INTEGER NOT NULL,"
+                            + "player_uuid TEXT NOT NULL,"
+                            + "player_name TEXT NOT NULL,"
+                            + "first_day INTEGER NOT NULL DEFAULT 0,"
+                            + "last_join_epoch INTEGER NOT NULL DEFAULT 0,"
+                            + "last_quit_epoch INTEGER NOT NULL DEFAULT 0,"
+                            + "last_session_secs INTEGER NOT NULL DEFAULT 0,"
+                            + "total_sessions INTEGER NOT NULL DEFAULT 0,"
+                            + "total_playtime_mins INTEGER NOT NULL DEFAULT 0,"
+                            + "play_streak INTEGER NOT NULL DEFAULT 0,"
+                            + "last_quit_reason INTEGER NOT NULL DEFAULT 0,"
+                            + "last_quit_context TEXT NOT NULL DEFAULT '',"
+                            + "last_world TEXT NOT NULL DEFAULT '',"
+                            + "last_ping_ms INTEGER NOT NULL DEFAULT 0,"
+                            + "client_brand TEXT NOT NULL DEFAULT '',"
+                            + "profile_flags INTEGER NOT NULL DEFAULT 0,"
+                            + "active_funnel TEXT NOT NULL DEFAULT '',"
+                            + "active_step INTEGER NOT NULL DEFAULT 0,"
+                            + "recent_quits TEXT NOT NULL DEFAULT '',"
+                            + "PRIMARY KEY (server_id, player_uuid))");
+                    st.execute("CREATE INDEX IF NOT EXISTS idx_" + tPlayerSnap + "_name ON " + tPlayerSnap + " (player_name)");
                 } else {
                     st.execute("CREATE TABLE IF NOT EXISTS " + tDict + " ("
                             + "id SMALLINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,"
@@ -385,6 +453,29 @@ public final class FunnelRepository {
                             + "early_quits INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "payers INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (server_id, day, dim, bucket))");
+                    st.execute("CREATE TABLE IF NOT EXISTS " + tPlayerSnap + " ("
+                            + "server_id SMALLINT UNSIGNED NOT NULL,"
+                            + "player_uuid VARCHAR(36) NOT NULL,"
+                            + "player_name VARCHAR(32) NOT NULL,"
+                            + "first_day INT NOT NULL DEFAULT 0,"
+                            + "last_join_epoch BIGINT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "last_quit_epoch BIGINT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "last_session_secs INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "total_sessions INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "total_playtime_mins INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "play_streak SMALLINT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "last_quit_reason TINYINT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "last_quit_context VARCHAR(64) NOT NULL DEFAULT '',"
+                            + "last_world VARCHAR(64) NOT NULL DEFAULT '',"
+                            + "last_ping_ms SMALLINT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "client_brand VARCHAR(32) NOT NULL DEFAULT '',"
+                            + "profile_flags INT NOT NULL DEFAULT 0,"
+                            + "active_funnel VARCHAR(64) NOT NULL DEFAULT '',"
+                            + "active_step TINYINT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "recent_quits VARCHAR(256) NOT NULL DEFAULT '',"
+                            + "PRIMARY KEY (server_id, player_uuid),"
+                            + "KEY idx_player_name (player_name),"
+                            + "KEY idx_server_quit (server_id, last_quit_epoch))");
                 }
                 String intCol = sqlite ? "INTEGER NOT NULL DEFAULT 0" : "INT UNSIGNED NOT NULL DEFAULT 0";
                 ensureColumn(conn, st, sqlite, tFunnelDay, "fast_count", intCol);
@@ -507,6 +598,9 @@ public final class FunnelRepository {
             }
             if (!batch.segments().isEmpty()) {
                 flushSegments(conn, sqlite, batch.segments());
+            }
+            if (!batch.playerSnaps().isEmpty()) {
+                flushPlayerSnapshots(conn, sqlite, batch.playerSnaps());
             }
         });
     }
@@ -1050,6 +1144,148 @@ public final class FunnelRepository {
                 ps.setInt(2, Math.max(1, limit));
                 return ps.executeUpdate();
             }
+        });
+    }
+
+    private void flushPlayerSnapshots(Connection conn, boolean sqlite, List<PlayerSnapBatchItem> items) throws SQLException {
+        String sql = sqlite
+                ? "INSERT INTO " + tPlayerSnap + " (server_id, player_uuid, player_name, first_day, last_join_epoch, last_quit_epoch, "
+                + "last_session_secs, total_sessions, total_playtime_mins, play_streak, last_quit_reason, last_quit_context, "
+                + "last_world, last_ping_ms, client_brand, profile_flags, active_funnel, active_step, recent_quits) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                + "ON CONFLICT(server_id, player_uuid) DO UPDATE SET "
+                + "player_name = CASE WHEN excluded.player_name <> '' THEN excluded.player_name ELSE player_name END, "
+                + "first_day = CASE WHEN excluded.first_day <> 0 THEN excluded.first_day ELSE first_day END, "
+                + "last_join_epoch = MAX(last_join_epoch, excluded.last_join_epoch), "
+                + "last_quit_epoch = CASE WHEN excluded.last_quit_epoch > 0 THEN excluded.last_quit_epoch ELSE last_quit_epoch END, "
+                + "last_session_secs = CASE WHEN excluded.last_quit_epoch > 0 THEN excluded.last_session_secs ELSE last_session_secs END, "
+                + "total_sessions = MAX(total_sessions, excluded.total_sessions), "
+                + "total_playtime_mins = MAX(total_playtime_mins, excluded.total_playtime_mins), "
+                + "play_streak = MAX(1, excluded.play_streak), "
+                + "last_quit_reason = CASE WHEN excluded.last_quit_epoch > 0 THEN excluded.last_quit_reason ELSE last_quit_reason END, "
+                + "last_quit_context = CASE WHEN excluded.last_quit_epoch > 0 THEN excluded.last_quit_context ELSE last_quit_context END, "
+                + "last_world = CASE WHEN excluded.last_world <> '' THEN excluded.last_world ELSE last_world END, "
+                + "last_ping_ms = CASE WHEN excluded.last_quit_epoch > 0 THEN excluded.last_ping_ms ELSE last_ping_ms END, "
+                + "client_brand = CASE WHEN excluded.client_brand <> '' THEN excluded.client_brand ELSE client_brand END, "
+                + "profile_flags = (profile_flags | excluded.profile_flags), "
+                + "active_funnel = excluded.active_funnel, "
+                + "active_step = excluded.active_step, "
+                + "recent_quits = CASE "
+                + "  WHEN excluded.last_quit_epoch <= 0 OR excluded.recent_quits = '' THEN recent_quits "
+                + "  WHEN recent_quits = '' THEN excluded.recent_quits "
+                + "  WHEN INSTR(recent_quits, CAST(excluded.last_quit_epoch AS TEXT) || '|') = 1 THEN recent_quits "
+                + "  ELSE SUBSTR(excluded.recent_quits || ';' || recent_quits, 1, 256) END"
+                : "INSERT INTO " + tPlayerSnap + " (server_id, player_uuid, player_name, first_day, last_join_epoch, last_quit_epoch, "
+                + "last_session_secs, total_sessions, total_playtime_mins, play_streak, last_quit_reason, last_quit_context, "
+                + "last_world, last_ping_ms, client_brand, profile_flags, active_funnel, active_step, recent_quits) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                + "ON DUPLICATE KEY UPDATE "
+                + "player_name = IF(VALUES(player_name) <> '', VALUES(player_name), player_name), "
+                + "first_day = IF(VALUES(first_day) <> 0, VALUES(first_day), first_day), "
+                + "last_join_epoch = GREATEST(last_join_epoch, VALUES(last_join_epoch)), "
+                + "last_quit_epoch = IF(VALUES(last_quit_epoch) > 0, VALUES(last_quit_epoch), last_quit_epoch), "
+                + "last_session_secs = IF(VALUES(last_quit_epoch) > 0, VALUES(last_session_secs), last_session_secs), "
+                + "total_sessions = GREATEST(total_sessions, VALUES(total_sessions)), "
+                + "total_playtime_mins = GREATEST(total_playtime_mins, VALUES(total_playtime_mins)), "
+                + "play_streak = GREATEST(1, VALUES(play_streak)), "
+                + "last_quit_reason = IF(VALUES(last_quit_epoch) > 0, VALUES(last_quit_reason), last_quit_reason), "
+                + "last_quit_context = IF(VALUES(last_quit_epoch) > 0, VALUES(last_quit_context), last_quit_context), "
+                + "last_world = IF(VALUES(last_world) <> '', VALUES(last_world), last_world), "
+                + "last_ping_ms = IF(VALUES(last_quit_epoch) > 0, VALUES(last_ping_ms), last_ping_ms), "
+                + "client_brand = IF(VALUES(client_brand) <> '', VALUES(client_brand), client_brand), "
+                + "profile_flags = (profile_flags | VALUES(profile_flags)), "
+                + "active_funnel = VALUES(active_funnel), "
+                + "active_step = VALUES(active_step), "
+                + "recent_quits = CASE "
+                + "  WHEN VALUES(last_quit_epoch) <= 0 OR VALUES(recent_quits) = '' THEN recent_quits "
+                + "  WHEN recent_quits = '' THEN VALUES(recent_quits) "
+                + "  WHEN LOCATE(CONCAT(VALUES(last_quit_epoch), '|'), recent_quits) = 1 THEN recent_quits "
+                + "  ELSE LEFT(CONCAT(VALUES(recent_quits), ';', recent_quits), 256) END";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (PlayerSnapBatchItem item : items) {
+                Counters.PlayerSnapData d = item.data();
+                ps.setInt(1, item.serverId());
+                ps.setString(2, truncate(item.playerUuid(), 36));
+                ps.setString(3, truncate(d.playerName(), 32));
+                ps.setInt(4, d.firstDay());
+                ps.setLong(5, Math.max(0L, d.lastJoinEpoch()));
+                ps.setLong(6, Math.max(0L, d.lastQuitEpoch()));
+                ps.setInt(7, Math.max(0, d.lastSessionSecs()));
+                ps.setInt(8, Math.max(0, d.totalSessions()));
+                ps.setInt(9, Math.max(0, d.totalPlaytimeMins()));
+                ps.setInt(10, Math.max(0, Math.min(65535, d.playStreak())));
+                ps.setInt(11, Math.max(0, Math.min(255, d.lastQuitReason())));
+                ps.setString(12, truncate(d.lastQuitContext(), 64));
+                ps.setString(13, truncate(d.lastWorld(), 64));
+                ps.setInt(14, Math.max(0, Math.min(65535, d.lastPingMs())));
+                ps.setString(15, truncate(d.clientBrand(), 32));
+                ps.setInt(16, d.profileFlags());
+                ps.setString(17, truncate(d.activeFunnel(), 64));
+                ps.setInt(18, Math.max(0, Math.min(255, d.activeStep())));
+                ps.setString(19, truncate(d.recentQuits(), 256));
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    public CompletableFuture<List<PlayerSnapshotRow>> queryPlayerSnapshots(
+            String playerNameOrUuid,
+            Integer serverIdOrNull
+    ) {
+        String raw = playerNameOrUuid == null ? "" : playerNameOrUuid.trim();
+        if (raw.isEmpty()) {
+            return CompletableFuture.completedFuture(List.of());
+        }
+        String lower = raw.toLowerCase();
+        return database.query("funnel-query-player-snap", conn -> {
+            List<PlayerSnapshotRow> out = new ArrayList<>();
+            StringBuilder sql = new StringBuilder(
+                    "SELECT sd.name AS server_name, p.player_uuid, p.player_name, p.first_day, p.last_join_epoch, "
+                    + "p.last_quit_epoch, p.last_session_secs, p.total_sessions, p.total_playtime_mins, "
+                    + "p.play_streak, p.last_quit_reason, p.last_quit_context, p.last_world, p.last_ping_ms, "
+                    + "p.client_brand, p.profile_flags, p.active_funnel, p.active_step, p.recent_quits "
+                    + "FROM " + tPlayerSnap + " p "
+                    + "JOIN " + tDict + " sd ON sd.id = p.server_id AND sd.kind = " + KIND_SERVER + " "
+                    + "WHERE (LOWER(p.player_name) = ? OR p.player_uuid = ?)");
+            if (serverIdOrNull != null) {
+                sql.append(" AND p.server_id = ?");
+            }
+            sql.append(" ORDER BY CASE WHEN p.last_join_epoch >= p.last_quit_epoch "
+                    + "THEN p.last_join_epoch ELSE p.last_quit_epoch END DESC LIMIT 12");
+            try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+                ps.setString(1, lower);
+                ps.setString(2, raw);
+                if (serverIdOrNull != null) {
+                    ps.setInt(3, serverIdOrNull);
+                }
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(new PlayerSnapshotRow(
+                                rs.getString("server_name"),
+                                rs.getString("player_uuid"),
+                                rs.getString("player_name"),
+                                rs.getInt("first_day"),
+                                rs.getLong("last_join_epoch"),
+                                rs.getLong("last_quit_epoch"),
+                                rs.getInt("last_session_secs"),
+                                rs.getInt("total_sessions"),
+                                rs.getInt("total_playtime_mins"),
+                                rs.getInt("play_streak"),
+                                rs.getInt("last_quit_reason"),
+                                rs.getString("last_quit_context"),
+                                rs.getString("last_world"),
+                                rs.getInt("last_ping_ms"),
+                                rs.getString("client_brand"),
+                                rs.getInt("profile_flags"),
+                                rs.getString("active_funnel"),
+                                rs.getInt("active_step"),
+                                rs.getString("recent_quits")
+                        ));
+                    }
+                }
+            }
+            return out;
         });
     }
 

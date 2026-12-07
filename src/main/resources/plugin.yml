@@ -13,7 +13,7 @@ description: Lightweight Roblox-style funnel, cohort segmentation, churn diagnos
 commands:
   funnel:
     description: LeDatFunnel analytics dashboard and admin commands
-    usage: /funnel [stats|churn|features|economy|segments|heatmap|hooks|step|grafana|debug|reload]
+    usage: /funnel [stats|churn|features|economy|segments|player|trend|heatmap|hooks|pdc|step|grafana|debug|reload]
     permission: ledatfunnel.view
 
 permissions:

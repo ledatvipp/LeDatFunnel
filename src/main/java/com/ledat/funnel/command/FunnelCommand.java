@@ -7,6 +7,7 @@ import com.ledat.funnel.core.FunnelRules;
 import com.ledat.funnel.core.HeatmapMath;
 import com.ledat.funnel.core.InsightRules;
 import com.ledat.funnel.core.PlayerPdcCodec;
+import com.ledat.funnel.core.PlayerSnapshotCodec;
 import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.gui.FunnelMenus;
 import com.ledat.funnel.hook.HookManager;
@@ -15,6 +16,7 @@ import com.ledat.funnel.model.CohortReport;
 import com.ledat.funnel.model.DebugSnapshot;
 import com.ledat.funnel.model.DurationBucket;
 import com.ledat.funnel.model.EconEntry;
+import com.ledat.funnel.model.EconFlowKind;
 import com.ledat.funnel.model.EconReport;
 import com.ledat.funnel.model.FeatureEntry;
 import com.ledat.funnel.model.FeatureKind;
@@ -36,6 +38,9 @@ import com.ledat.funnel.service.ReportService;
 import com.ledat.funnel.service.TrackingService;
 import com.ledat.funnel.storage.FunnelRepository;
 import com.ledat.funnel.storage.FunnelRepository.ChurnQueryResult;
+import com.ledat.funnel.storage.FunnelRepository.PlayerSnapshotRow;
+import com.ledat.funnel.storage.FunnelRepository.RawEconRow;
+import com.ledat.funnel.storage.FunnelRepository.RawFeatureRow;
 import com.ledat.funnel.storage.FunnelRepository.RawHotspot;
 import com.ledat.funnel.template.sound.SoundPalette;
 import org.bukkit.Bukkit;
@@ -152,6 +157,20 @@ public final class FunnelCommand {
                         .suggestions("range", ctx -> List.of("7d", "30d", "90d"))
                         .suggestions("dim", ctx -> List.of("platform", "monetization", "acquisition", "discord", "checkin"))
                         .executor(this::handleSegments))
+                .subCommand("player", sub -> sub
+                        .permission("ledatfunnel.view")
+                        .rateLimit(4, Duration.ofSeconds(2))
+                        .wordArgument("target")
+                        .exactArgs(1)
+                        .suggestions("target", ctx -> Bukkit.getOnlinePlayers().stream().map(Player::getName).toList())
+                        .executor(this::handlePlayer))
+                .subCommand("trend", sub -> sub
+                        .permission("ledatfunnel.view")
+                        .rateLimit(4, Duration.ofSeconds(2))
+                        .optionalWordArgument("range")
+                        .minArgs(0).maxArgs(1)
+                        .suggestions("range", ctx -> List.of("7d", "14d"))
+                        .executor(this::handleTrend))
                 .subCommand("hooks", sub -> sub
                         .permission("ledatfunnel.admin")
                         .rateLimit(4, Duration.ofSeconds(2))
@@ -791,6 +810,204 @@ public final class FunnelCommand {
                         SoundPalette.CONFIRM.play(platform, plugin, p);
                     }
                 }));
+    }
+
+    private void handlePlayer(CommandContext ctx) {
+        CommandSender sender = ctx.sender();
+        String target = ctx.arg(0).trim();
+        if (target.isEmpty() || target.length() > 36) {
+            send(sender, "player.not-found", Map.of("target", target));
+            return;
+        }
+        CompiledConfig cfg = tracking.config();
+        repository.queryPlayerSnapshots(target, null).whenComplete((rows, error) ->
+                platform.scheduler().scoped(plugin).runSender(sender, () -> {
+                    if (error != null) {
+                        send(sender, "report.failed", Map.of());
+                        return;
+                    }
+                    if (rows == null || rows.isEmpty()) {
+                        send(sender, "player.not-found", Map.of("target", target));
+                        return;
+                    }
+                    String locale = platform.languages().resolveLocale(sender);
+                    PlayerSnapshotRow primary = rows.get(0);
+                    send(sender, "player.header", Map.of(
+                            "player", primary.playerName(),
+                            "clusters", String.valueOf(rows.size())
+                    ));
+                    long nowEpoch = Instant.now().getEpochSecond();
+                    ZoneId tz = cfg.timezone();
+                    DateTimeFormatter fullFmt = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(tz);
+                    int shown = 0;
+                    for (PlayerSnapshotRow row : rows) {
+                        if (shown++ >= 5) {
+                            break;
+                        }
+                        boolean onlineHere = row.serverName().equalsIgnoreCase(cfg.serverId())
+                                && Bukkit.getPlayerExact(row.playerName()) != null;
+                        String statusText;
+                        if (onlineHere) {
+                            statusText = platform.languages().plain(plugin, locale, "player.status-online", Map.of());
+                        } else if (row.lastQuitEpoch() > 0 && row.lastJoinEpoch() > row.lastQuitEpoch()) {
+                            statusText = platform.languages().plain(plugin, locale, "player.status-returned",
+                                    Map.of("gap", InsightRules.formatDuration(row.lastJoinEpoch() - row.lastQuitEpoch())));
+                        } else if (row.lastQuitEpoch() > 0) {
+                            statusText = platform.languages().plain(plugin, locale, "player.status-not-returned",
+                                    Map.of("ago", InsightRules.formatDuration(Math.max(0L, nowEpoch - row.lastQuitEpoch()))));
+                        } else {
+                            statusText = platform.languages().plain(plugin, locale, "player.status-active-only", Map.of());
+                        }
+                        String reasonLabel = row.lastQuitEpoch() > 0
+                                ? platform.languages().plain(plugin, locale, QuitReasonCode.fromId(row.lastQuitReason()).langKey(), Map.of())
+                                : "-";
+                        String quitTime = row.lastQuitEpoch() > 0
+                                ? fullFmt.format(Instant.ofEpochSecond(row.lastQuitEpoch()))
+                                : "-";
+                        String context = (row.lastQuitContext() == null || row.lastQuitContext().isBlank()) ? "-" : row.lastQuitContext();
+                        String brand = (row.clientBrand() == null || row.clientBrand().isBlank()) ? "-" : row.clientBrand();
+                        String funnelText = (row.activeFunnel() == null || row.activeFunnel().isBlank())
+                                ? "-"
+                                : (row.activeFunnel() + " (step " + row.activeStep() + ")");
+                        List<PlayerSnapshotCodec.RecentQuit> rq = PlayerSnapshotCodec.parseRecentQuits(row.recentQuits());
+                        send(sender, "player.entry-line", Map.ofEntries(
+                                Map.entry("server", row.serverName()),
+                                Map.entry("status", statusText),
+                                Map.entry("quit_time", quitTime),
+                                Map.entry("duration", InsightRules.formatDuration(row.lastSessionSecs())),
+                                Map.entry("reason", reasonLabel),
+                                Map.entry("context", context),
+                                Map.entry("world", row.lastWorld().isBlank() ? "-" : row.lastWorld()),
+                                Map.entry("ping", String.valueOf(row.lastPingMs())),
+                                Map.entry("sessions", String.valueOf(row.totalSessions())),
+                                Map.entry("playtime", String.valueOf(row.totalPlaytimeMins())),
+                                Map.entry("streak", String.valueOf(row.playStreak())),
+                                Map.entry("brand", brand),
+                                Map.entry("funnel", funnelText),
+                                Map.entry("history_count", String.valueOf(rq.size()))
+                        ));
+                    }
+                }));
+    }
+
+    private void handleTrend(CommandContext ctx) {
+        CommandSender sender = ctx.sender();
+        String rawRange = ctx.arg(0, "7d").trim().toLowerCase(Locale.ROOT);
+        int days = "14d".equals(rawRange) ? 14 : ("7d".equals(rawRange) ? 7 : -1);
+        if (days < 0) {
+            send(sender, "trend.invalid-range", Map.of());
+            return;
+        }
+        CompiledConfig cfg = tracking.config();
+        Integer serverId = flush.serverId(cfg.serverId());
+        if (serverId == null) {
+            send(sender, "trend.no-data", Map.of());
+            return;
+        }
+        int today = RetentionMath.day(Instant.now().getEpochSecond(), cfg.timezone());
+        int curFrom = today - days + 1;
+        int prevTo = curFrom - 1;
+        int prevFrom = prevTo - days + 1;
+
+        var curChurnF = repository.queryChurnSummary(serverId, curFrom, today, PlayerSegment.ALL, today);
+        var prevChurnF = repository.queryChurnSummary(serverId, prevFrom, prevTo, PlayerSegment.ALL, today);
+        var curEconF = repository.queryEconSummary(serverId, curFrom, today, PlayerSegment.ALL);
+        var prevEconF = repository.queryEconSummary(serverId, prevFrom, prevTo, PlayerSegment.ALL);
+        var topFrictionF = repository.queryFeatureSummary(serverId, curFrom, today, PlayerSegment.ALL, FeatureKind.FRICTION, 3);
+
+        curChurnF.thenCombine(prevChurnF, (curChurn, prevChurn) -> new Object[]{curChurn, prevChurn})
+                .thenCombine(curEconF, (pair, curEcon) -> new Object[]{pair[0], pair[1], curEcon})
+                .thenCombine(prevEconF, (triple, prevEcon) -> new Object[]{triple[0], triple[1], triple[2], prevEcon})
+                .thenCombine(topFrictionF, (quad, frictions) -> new Object[]{quad[0], quad[1], quad[2], quad[3], frictions})
+                .whenComplete((res, error) -> platform.scheduler().scoped(plugin).runSender(sender, () -> {
+                    if (error != null || res == null) {
+                        send(sender, "report.failed", Map.of());
+                        return;
+                    }
+                    ChurnQueryResult curChurn = (ChurnQueryResult) res[0];
+                    ChurnQueryResult prevChurn = (ChurnQueryResult) res[1];
+                    @SuppressWarnings("unchecked")
+                    List<RawEconRow> curEcon = (List<RawEconRow>) res[2];
+                    @SuppressWarnings("unchecked")
+                    List<RawEconRow> prevEcon = (List<RawEconRow>) res[3];
+                    @SuppressWarnings("unchecked")
+                    List<RawFeatureRow> frictions = (List<RawFeatureRow>) res[4];
+
+                    long curNew = curChurn.cohort().newPlayers();
+                    long prevNew = prevChurn.cohort().newPlayers();
+                    double curEarly = earlyPctOf(curChurn);
+                    double prevEarly = earlyPctOf(prevChurn);
+                    double curD1 = curChurn.cohort().d1Pct();
+                    double prevD1 = prevChurn.cohort().d1Pct();
+
+                    long curSpend = sumEconByKind(curEcon, EconFlowKind.SPEND.id());
+                    long prevSpend = sumEconByKind(prevEcon, EconFlowKind.SPEND.id());
+                    long curFree = sumEconByKind(curEcon, EconFlowKind.EARN_FREE.id());
+                    long curPaid = sumEconByKind(curEcon, EconFlowKind.EARN_PAID.id());
+                    double curSinkPct = (curFree + curPaid) > 0 ? (curSpend * 100.0) / (curFree + curPaid) : 0.0;
+
+                    send(sender, "trend.header", Map.of("server", cfg.serverId(), "range", days + "d"));
+                    send(sender, "trend.growth", Map.of(
+                            "new_cur", String.valueOf(curNew),
+                            "new_prev", String.valueOf(prevNew),
+                            "new_delta", formatRelDelta(curNew, prevNew),
+                            "d1_cur", InsightRules.formatPct(curD1),
+                            "d1_delta", formatPointDelta(curD1, prevD1),
+                            "early_cur", InsightRules.formatPct(curEarly),
+                            "early_delta", formatPointDelta(curEarly, prevEarly)
+                    ));
+                    send(sender, "trend.economy", Map.of(
+                            "spend_cur", String.valueOf(curSpend),
+                            "spend_prev", String.valueOf(prevSpend),
+                            "spend_delta", formatRelDelta(curSpend, prevSpend),
+                            "sink_pct", InsightRules.formatPct(curSinkPct)
+                    ));
+                    if (!frictions.isEmpty()) {
+                        List<String> topNames = new ArrayList<>(frictions.size());
+                        for (RawFeatureRow fr : frictions) {
+                            String label = (fr.displayName() != null && !fr.displayName().isBlank())
+                                    ? fr.displayName()
+                                    : fr.featureFullName();
+                            topNames.add(label + " (" + fr.uniqueUsers() + ")");
+                        }
+                        send(sender, "trend.frictions", Map.of("list", String.join(", ", topNames)));
+                    }
+                }));
+    }
+
+    private static double earlyPctOf(ChurnQueryResult res) {
+        if (res == null || res.totalQuits() <= 0) {
+            return 0.0;
+        }
+        long early = res.byBucket().getOrDefault(DurationBucket.UNDER_1M, 0L)
+                + res.byBucket().getOrDefault(DurationBucket.M1_5, 0L);
+        return RetentionMath.percentage(early, res.totalQuits());
+    }
+
+    private static long sumEconByKind(List<RawEconRow> rows, int kindId) {
+        if (rows == null) {
+            return 0L;
+        }
+        long sum = 0L;
+        for (RawEconRow row : rows) {
+            if (row.kind() == kindId) {
+                sum += row.totalAmount();
+            }
+        }
+        return sum;
+    }
+
+    private static String formatRelDelta(long cur, long prev) {
+        if (prev <= 0) {
+            return cur > 0 ? "+100%" : "0%";
+        }
+        double pct = ((cur - prev) * 100.0) / prev;
+        return (pct >= 0 ? "+" : "") + String.format(Locale.ROOT, "%.1f%%", pct);
+    }
+
+    private static String formatPointDelta(double cur, double prev) {
+        double diff = cur - prev;
+        return (diff >= 0 ? "+" : "") + String.format(Locale.ROOT, "%.1fpp", diff);
     }
 
     private ChurnReport buildChurnReport(int rangeDays, PlayerSegment segment, ChurnQueryResult res, int minSample) {

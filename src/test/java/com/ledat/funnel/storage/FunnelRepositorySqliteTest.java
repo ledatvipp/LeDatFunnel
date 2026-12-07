@@ -16,6 +16,8 @@ import com.ledat.funnel.storage.FunnelRepository.EconBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.FeatureBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.FunnelBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.HeatBatchItem;
+import com.ledat.funnel.storage.FunnelRepository.PlayerSnapBatchItem;
+import com.ledat.funnel.storage.FunnelRepository.PlayerSnapshotRow;
 import com.ledat.funnel.storage.FunnelRepository.QuitBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.RawEconRow;
 import com.ledat.funnel.storage.FunnelRepository.RawFeatureRow;
@@ -155,6 +157,42 @@ class FunnelRepositorySqliteTest {
         assertEquals(2, segs.size());
         assertEquals(110L, segs.get(0).activeUsers());
         assertEquals(1, repo.pruneChunk(repo.tableSegmentDay(), 20_780, 5000).get());
+
+        // Verify fn_player_snapshot UPSERT (quit -> rejoin preserves last quit & updates last_join > last_quit)
+        String zoneUuid = "11111111-2222-3333-4444-555555555555";
+        repo.flushBatch(new ResolvedBatch(
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(new PlayerSnapBatchItem(server.id(), zoneUuid, new Counters.PlayerSnapData(
+                        "zonecluck", 20_785, 1_796_000_000L, 1_796_000_250L, 250, 4, 140, 2,
+                        QuitReasonCode.QUIT_AFTER_PVE_DEATH.id(), "death_loop_pve", "world_1", 68,
+                        "client:lunar", 0b101, "survival:skyrng_onboard", 3,
+                        "1796000250|250|4|world_1|death_loop_pve"
+                )))
+        )).get();
+
+        // Rejoin: lastQuitEpoch = 0 -> must preserve lastQuitReason=4, lastQuitContext="death_loop_pve", recentQuits
+        repo.flushBatch(new ResolvedBatch(
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(new PlayerSnapBatchItem(server.id(), zoneUuid, new Counters.PlayerSnapData(
+                        "zonecluck", 20_785, 1_796_001_500L, 0L, 0, 5, 140, 2,
+                        0, "", "spawn", 0,
+                        "", 0b101, "survival:skyrng_onboard", 4,
+                        ""
+                )))
+        )).get();
+
+        List<PlayerSnapshotRow> byName = repo.queryPlayerSnapshots("ZoneCluck", null).get();
+        assertEquals(1, byName.size());
+        PlayerSnapshotRow row = byName.get(0);
+        assertEquals(1_796_001_500L, row.lastJoinEpoch());
+        assertEquals(1_796_000_250L, row.lastQuitEpoch());
+        assertEquals(QuitReasonCode.QUIT_AFTER_PVE_DEATH.id(), row.lastQuitReason());
+        assertEquals("death_loop_pve", row.lastQuitContext());
+        assertEquals(5, row.totalSessions());
+        assertEquals(4, row.activeStep());
+        assertEquals("1796000250|250|4|world_1|death_loop_pve", row.recentQuits());
+
+        assertEquals(1, repo.queryPlayerSnapshots(zoneUuid, server.id()).get().size());
     }
 
     private static final class TestSqliteDatabaseProvider implements DatabaseProvider {
