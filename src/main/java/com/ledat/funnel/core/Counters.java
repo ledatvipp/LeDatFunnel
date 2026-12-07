@@ -77,15 +77,21 @@ public final class Counters {
             long quitHere,
             long fastCount,
             long medCount,
-            long slowCount
+            long slowCount,
+            long skippedHere
     ) {
         public FunnelDelta(long reached, long timed, long sumSecs, long quitHere) {
-            this(reached, timed, sumSecs, quitHere, 0L, 0L, 0L);
+            this(reached, timed, sumSecs, quitHere, 0L, 0L, 0L, 0L);
+        }
+
+        public FunnelDelta(long reached, long timed, long sumSecs, long quitHere,
+                           long fastCount, long medCount, long slowCount) {
+            this(reached, timed, sumSecs, quitHere, fastCount, medCount, slowCount, 0L);
         }
 
         public boolean isEmpty() {
             return reached == 0 && timed == 0 && sumSecs == 0 && quitHere == 0
-                    && fastCount == 0 && medCount == 0 && slowCount == 0;
+                    && fastCount == 0 && medCount == 0 && slowCount == 0 && skippedHere == 0;
         }
     }
 
@@ -258,8 +264,9 @@ public final class Counters {
         long fastCount;
         long medCount;
         long slowCount;
+        long skippedHere;
 
-        synchronized void add(long r, long t, long s, long q, long fast, long med, long slow) {
+        synchronized void add(long r, long t, long s, long q, long fast, long med, long slow, long skipped) {
             reached += r;
             timed += t;
             sumSecs += s;
@@ -267,10 +274,11 @@ public final class Counters {
             fastCount += fast;
             medCount += med;
             slowCount += slow;
+            skippedHere += skipped;
         }
 
         synchronized FunnelDelta drain() {
-            FunnelDelta delta = new FunnelDelta(reached, timed, sumSecs, quitHere, fastCount, medCount, slowCount);
+            FunnelDelta delta = new FunnelDelta(reached, timed, sumSecs, quitHere, fastCount, medCount, slowCount, skippedHere);
             reached = 0;
             timed = 0;
             sumSecs = 0;
@@ -278,6 +286,7 @@ public final class Counters {
             fastCount = 0;
             medCount = 0;
             slowCount = 0;
+            skippedHere = 0;
             return delta;
         }
     }
@@ -435,6 +444,22 @@ public final class Counters {
             long medCount,
             long slowCount
     ) {
+        recordFunnelStep(funnelFullName, day, step, reached, timed, sumSecs, quitHere, fastCount, medCount, slowCount, 0L);
+    }
+
+    public void recordFunnelStep(
+            String funnelFullName,
+            int day,
+            int step,
+            long reached,
+            long timed,
+            long sumSecs,
+            long quitHere,
+            long fastCount,
+            long medCount,
+            long slowCount,
+            long skippedHere
+    ) {
         FunnelStepKey key = new FunnelStepKey(funnelFullName, day, step);
         FunnelAcc acc = funnelMap.get(key);
         if (acc == null) {
@@ -444,7 +469,7 @@ public final class Counters {
             }
             acc = funnelMap.computeIfAbsent(key, ignored -> new FunnelAcc());
         }
-        acc.add(reached, timed, sumSecs, quitHere, fastCount, medCount, slowCount);
+        acc.add(reached, timed, sumSecs, quitHere, fastCount, medCount, slowCount, skippedHere);
     }
 
     public void recordCohort(
@@ -791,7 +816,7 @@ public final class Counters {
         snapshot.funnelSteps().forEach((k, d) ->
                 recordFunnelStep(k.funnelFullName(), k.day(), k.step(),
                         d.reached(), d.timed(), d.sumSecs(), d.quitHere(),
-                        d.fastCount(), d.medCount(), d.slowCount()));
+                        d.fastCount(), d.medCount(), d.slowCount(), d.skippedHere()));
         snapshot.cohorts().forEach((k, d) ->
                 recordCohort(k.serverId(), k.day(), d.newPlayers(),
                         d.d1Returned(), d.d3Returned(), d.d7Returned(), d.d14Returned(), d.d30Returned(),

@@ -41,13 +41,56 @@ public final class FunnelRules {
             long quitHere,
             long fastCount,
             long medCount,
-            long slowCount
+            long slowCount,
+            long skippedHere
     ) {
         public StepAggregate(long reached, long timed, long sumSecs, long quitHere) {
-            this(reached, timed, sumSecs, quitHere, 0L, 0L, 0L);
+            this(reached, timed, sumSecs, quitHere, 0L, 0L, 0L, 0L);
         }
 
-        public static final StepAggregate ZERO = new StepAggregate(0, 0, 0, 0, 0, 0, 0);
+        public StepAggregate(long reached, long timed, long sumSecs, long quitHere,
+                             long fastCount, long medCount, long slowCount) {
+            this(reached, timed, sumSecs, quitHere, fastCount, medCount, slowCount, 0L);
+        }
+
+        public static final StepAggregate ZERO = new StepAggregate(0, 0, 0, 0, 0, 0, 0, 0);
+    }
+
+    public record SkipTransition(
+            boolean accepted,
+            boolean needStartReached,
+            int targetSkipStep,
+            FunnelProgress updated
+    ) {
+        public static SkipTransition rejected() {
+            return new SkipTransition(false, false, 0, null);
+        }
+    }
+
+    /**
+     * Evaluates skipping or aborting an onboarding/session funnel without backfilling intermediate steps as reached.
+     */
+    public static SkipTransition evaluateSkip(
+            FunnelProgress current,
+            int skipStepHint,
+            int stepCount,
+            int today,
+            long nowEpoch
+    ) {
+        if (stepCount <= 0) {
+            return SkipTransition.rejected();
+        }
+        if (current != null && current.completed()) {
+            return SkipTransition.rejected();
+        }
+        boolean needStart = (current == null);
+        int cohortDay = current != null ? current.startDay() : today;
+        int currentMax = current != null ? Math.max(1, current.maxStep()) : 1;
+        int targetStep = skipStepHint > 0
+                ? Math.min(stepCount, Math.max(1, skipStepHint))
+                : Math.min(stepCount, current == null ? 1 : (currentMax + 1));
+        FunnelProgress updated = new FunnelProgress(cohortDay, currentMax, nowEpoch, true);
+        return new SkipTransition(true, needStart, targetStep, updated);
     }
 
     /**
@@ -110,6 +153,7 @@ public final class FunnelRules {
         long[] fastCounts = new long[totalSteps + 1];
         long[] medCounts = new long[totalSteps + 1];
         long[] slowCounts = new long[totalSteps + 1];
+        long[] skippedCounts = new long[totalSteps + 1];
 
         for (int s = 1; s <= totalSteps; s++) {
             StepAggregate agg = aggregates.getOrDefault(s, StepAggregate.ZERO);
@@ -119,6 +163,7 @@ public final class FunnelRules {
             fastCounts[s] = agg.fastCount();
             medCounts[s] = agg.medCount();
             slowCounts[s] = agg.slowCount();
+            skippedCounts[s] = agg.skippedHere();
         }
 
         int bottleneckStep = -1;
@@ -173,7 +218,8 @@ public final class FunnelRules {
                     s == bottleneckStep,
                     fastCounts[s],
                     medCounts[s],
-                    slowCounts[s]
+                    slowCounts[s],
+                    skippedCounts[s]
             ));
         }
 

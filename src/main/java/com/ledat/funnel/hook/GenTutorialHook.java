@@ -190,6 +190,14 @@ public final class GenTutorialHook implements PluginHook {
                     if (prev.skipped()) {
                         ctx.tracking().recordFeature(player, "friction:gentut_skip", FeatureKind.FRICTION,
                                 "Bỏ qua hướng dẫn GenTutorial");
+                        ctx.tracking().recordFunnelSkip(
+                                player,
+                                FUNNEL_KEY,
+                                resolveFunnelStep(prev.lastRawIndex()),
+                                funnelDef,
+                                "skip",
+                                "GenTutorial"
+                        );
                     } else {
                         ctx.tracking().setPlayerContext(player, "gentut:completed");
                         ctx.tracking().recordStep(player, FUNNEL_KEY, funnelDef.stepCount(), funnelDef);

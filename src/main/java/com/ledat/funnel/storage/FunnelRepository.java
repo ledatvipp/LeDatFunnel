@@ -286,6 +286,7 @@ public final class FunnelRepository {
                             + "fast_count INTEGER NOT NULL DEFAULT 0,"
                             + "med_count INTEGER NOT NULL DEFAULT 0,"
                             + "slow_count INTEGER NOT NULL DEFAULT 0,"
+                            + "skipped_here INTEGER NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (funnel_id, day, step))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tCohortDay + " ("
                             + "server_id INTEGER NOT NULL,"
@@ -390,6 +391,7 @@ public final class FunnelRepository {
                             + "fast_count INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "med_count INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "slow_count INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "skipped_here INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (funnel_id, day, step))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tCohortDay + " ("
                             + "server_id SMALLINT UNSIGNED NOT NULL,"
@@ -481,6 +483,7 @@ public final class FunnelRepository {
                 ensureColumn(conn, st, sqlite, tFunnelDay, "fast_count", intCol);
                 ensureColumn(conn, st, sqlite, tFunnelDay, "med_count", intCol);
                 ensureColumn(conn, st, sqlite, tFunnelDay, "slow_count", intCol);
+                ensureColumn(conn, st, sqlite, tFunnelDay, "skipped_here", intCol);
                 ensureColumn(conn, st, sqlite, tCohortDay, "d14_returned", intCol);
                 ensureColumn(conn, st, sqlite, tCohortDay, "d30_returned", intCol);
             }
@@ -607,16 +610,16 @@ public final class FunnelRepository {
 
     private void flushFunnelSteps(Connection conn, boolean sqlite, List<FunnelBatchItem> items) throws SQLException {
         String sql = sqlite
-                ? "INSERT INTO " + tFunnelDay + " (funnel_id, day, step, reached, timed, sum_secs, quit_here, fast_count, med_count, slow_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                ? "INSERT INTO " + tFunnelDay + " (funnel_id, day, step, reached, timed, sum_secs, quit_here, fast_count, med_count, slow_count, skipped_here) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON CONFLICT(funnel_id, day, step) DO UPDATE SET "
                 + "reached = reached + excluded.reached, timed = timed + excluded.timed, "
                 + "sum_secs = sum_secs + excluded.sum_secs, quit_here = quit_here + excluded.quit_here, "
-                + "fast_count = fast_count + excluded.fast_count, med_count = med_count + excluded.med_count, slow_count = slow_count + excluded.slow_count"
-                : "INSERT INTO " + tFunnelDay + " (funnel_id, day, step, reached, timed, sum_secs, quit_here, fast_count, med_count, slow_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                + "fast_count = fast_count + excluded.fast_count, med_count = med_count + excluded.med_count, slow_count = slow_count + excluded.slow_count, skipped_here = skipped_here + excluded.skipped_here"
+                : "INSERT INTO " + tFunnelDay + " (funnel_id, day, step, reached, timed, sum_secs, quit_here, fast_count, med_count, slow_count, skipped_here) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON DUPLICATE KEY UPDATE "
                 + "reached = reached + VALUES(reached), timed = timed + VALUES(timed), "
                 + "sum_secs = sum_secs + VALUES(sum_secs), quit_here = quit_here + VALUES(quit_here), "
-                + "fast_count = fast_count + VALUES(fast_count), med_count = med_count + VALUES(med_count), slow_count = slow_count + VALUES(slow_count)";
+                + "fast_count = fast_count + VALUES(fast_count), med_count = med_count + VALUES(med_count), slow_count = slow_count + VALUES(slow_count), skipped_here = skipped_here + VALUES(skipped_here)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             for (FunnelBatchItem item : items) {
                 ps.setInt(1, item.funnelId());
@@ -629,6 +632,7 @@ public final class FunnelRepository {
                 ps.setLong(8, item.delta().fastCount());
                 ps.setLong(9, item.delta().medCount());
                 ps.setLong(10, item.delta().slowCount());
+                ps.setLong(11, item.delta().skippedHere());
                 ps.addBatch();
             }
             ps.executeBatch();
@@ -952,7 +956,8 @@ public final class FunnelRepository {
             Map<Integer, FunnelRules.StepAggregate> out = new HashMap<>();
             String sql = "SELECT step, SUM(reached) AS reached, SUM(timed) AS timed, "
                     + "SUM(sum_secs) AS sum_secs, SUM(quit_here) AS quit_here, "
-                    + "SUM(fast_count) AS fast_count, SUM(med_count) AS med_count, SUM(slow_count) AS slow_count "
+                    + "SUM(fast_count) AS fast_count, SUM(med_count) AS med_count, "
+                    + "SUM(slow_count) AS slow_count, SUM(skipped_here) AS skipped_here "
                     + "FROM " + tFunnelDay + " WHERE funnel_id = ? AND day BETWEEN ? AND ? GROUP BY step";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setInt(1, funnelId);
@@ -967,7 +972,8 @@ public final class FunnelRepository {
                                 rs.getLong("quit_here"),
                                 rs.getLong("fast_count"),
                                 rs.getLong("med_count"),
-                                rs.getLong("slow_count")
+                                rs.getLong("slow_count"),
+                                rs.getLong("skipped_here")
                         ));
                     }
                 }

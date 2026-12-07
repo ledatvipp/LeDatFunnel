@@ -83,4 +83,26 @@ class FunnelRulesTest {
         assertEquals(60.0, report.steps().get(1).dropPct(), 0.01);
         assertEquals(25L, report.steps().get(1).quitHere());
     }
+
+    @Test
+    void evaluatesSkipWithoutBackfillingLaterSteps() {
+        var progress = new PlayerPdcCodec.FunnelProgress(100, 2, 1_000L, false);
+        FunnelRules.SkipTransition skip = FunnelRules.evaluateSkip(progress, 3, 5, 100, 1_050L);
+        assertTrue(skip.accepted());
+        assertFalse(skip.needStartReached());
+        assertEquals(3, skip.targetSkipStep());
+        assertTrue(skip.updated().completed());
+        assertEquals(2, skip.updated().maxStep());
+
+        // Skipping again after already skipped/completed must be rejected
+        FunnelRules.SkipTransition dup = FunnelRules.evaluateSkip(skip.updated(), 4, 5, 100, 1_060L);
+        assertFalse(dup.accepted());
+
+        // SkipAll before starting any step ensures started (step 1) is counted without touching step 2..5 reached
+        FunnelRules.SkipTransition skipAllFromStart = FunnelRules.evaluateSkip(null, 1, 5, 100, 1_050L);
+        assertTrue(skipAllFromStart.accepted());
+        assertTrue(skipAllFromStart.needStartReached());
+        assertEquals(1, skipAllFromStart.targetSkipStep());
+        assertTrue(skipAllFromStart.updated().completed());
+    }
 }

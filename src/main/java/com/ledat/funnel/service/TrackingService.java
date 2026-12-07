@@ -1000,6 +1000,87 @@ public final class TrackingService {
             if (tr.updated().completed() && isTutorialFunnelKey(def.key())) {
                 session.tutorialCompletedEpochSec = now;
                 session.profileFlags |= PlayerPdcCodec.BIT_TUTORIAL_DONE;
+                recordFeature(player, "tutorial:complete_real", FeatureKind.ADOPTION,
+                        FeatureRegistry.defaultDisplayName("tutorial:complete_real"));
+                String tutShort = FeatureRegistry.sanitizeKey("tut_real:" + def.key());
+                recordFeature(player, tutShort, FeatureKind.ADOPTION, "Hoàn thành thật: " + def.name());
+            }
+            session.pdcDirty = true;
+            flushPdc(player, session, true, now);
+            refreshActiveUnfinishedFunnel(session, cfg);
+        }
+        return true;
+    }
+
+    /**
+     * Records a tutorial/funnel skip ({@code /tutorial skip} or {@code /tutorial skipall})
+     * without inflating intermediate step counts or marking true 100% completion.
+     */
+    public boolean recordFunnelSkip(
+            Player player,
+            String funnelKey,
+            int skipStepHint,
+            FunnelDef dynamicDefIfMissing,
+            String skipMode,
+            String tutorialLabel
+    ) {
+        if (player == null || !player.isOnline() || isExempt(player)) {
+            return false;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return false;
+        }
+        FunnelDef def = findFunnel(funnelKey);
+        if (def == null && dynamicDefIfMissing != null) {
+            registerDynamicFunnel(dynamicDefIfMissing);
+            def = dynamicDefIfMissing;
+        }
+        if (def == null) {
+            return false;
+        }
+        CompiledConfig cfg = config;
+        long now = Instant.now().getEpochSecond();
+        int today = RetentionMath.day(now, cfg.timezone());
+
+        Map<String, FunnelProgress> store = def.mode() == FunnelMode.SESSION
+                ? session.sessionFunnels
+                : session.onboardingFunnels;
+        FunnelProgress current = store.get(def.key());
+
+        FunnelRules.SkipTransition tr = FunnelRules.evaluateSkip(
+                current, skipStepHint, def.stepCount(), today, now);
+        if (!tr.accepted()) {
+            return false;
+        }
+
+        store.put(def.key(), tr.updated());
+        String fullFunnelName = cfg.fullFunnelName(def.key());
+        if (tr.needStartReached()) {
+            counters.recordFunnelStep(fullFunnelName, tr.updated().startDay(), 1, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
+        }
+        counters.recordFunnelStep(
+                fullFunnelName, tr.updated().startDay(), tr.targetSkipStep(),
+                0L, 0L, 0L, 0L, 0L, 0L, 0L, 1L
+        );
+
+        boolean isSkipAll = "skipall".equalsIgnoreCase(skipMode);
+        String globalKey = isSkipAll ? "tutorial:skipall" : "tutorial:skip";
+        recordFeature(player, globalKey, FeatureKind.FRICTION, FeatureRegistry.defaultDisplayName(globalKey));
+        String perTutKey = FeatureRegistry.sanitizeKey((isSkipAll ? "tut_skipall:" : "tut_skip:") + def.key());
+        String cleanLabel = (tutorialLabel == null || tutorialLabel.isBlank()) ? def.name() : tutorialLabel;
+        recordFeature(
+                player,
+                perTutKey,
+                FeatureKind.FRICTION,
+                (isSkipAll ? "SkipAll " : "Skip ") + cleanLabel + " (Bước " + tr.targetSkipStep() + ")"
+        );
+        setPlayerContext(player, perTutKey);
+
+        if (def.mode() == FunnelMode.ONBOARDING) {
+            if (isTutorialFunnelKey(def.key())) {
+                session.tutorialCompletedEpochSec = now;
+                session.profileFlags |= PlayerPdcCodec.BIT_TUTORIAL_DONE;
             }
             session.pdcDirty = true;
             flushPdc(player, session, true, now);
@@ -1385,7 +1466,11 @@ public final class TrackingService {
             return false;
         }
         String low = key.toLowerCase(Locale.ROOT);
-        return low.contains("tutorial") || low.contains("onboard") || low.contains("gentut") || low.contains("tutien_intro");
+        return low.startsWith("tt_")
+                || low.contains("tutorial")
+                || low.contains("onboard")
+                || low.contains("gentut")
+                || low.contains("tutien_intro");
     }
 
     private static String sanitizeMenuName(String menuName) {

@@ -16,7 +16,8 @@ public record StepReport(
         boolean bottleneck,
         long fastCount,
         long medCount,
-        long slowCount
+        long slowCount,
+        long skippedHere
 ) {
     public StepReport(
             int step,
@@ -30,7 +31,25 @@ public record StepReport(
             double avgSeconds,
             boolean bottleneck
     ) {
-        this(step, name, reached, fromStartPct, fromPrevPct, dropPct, lost, quitHere, avgSeconds, bottleneck, 0L, 0L, 0L);
+        this(step, name, reached, fromStartPct, fromPrevPct, dropPct, lost, quitHere, avgSeconds, bottleneck, 0L, 0L, 0L, 0L);
+    }
+
+    public StepReport(
+            int step,
+            String name,
+            long reached,
+            double fromStartPct,
+            double fromPrevPct,
+            double dropPct,
+            long lost,
+            long quitHere,
+            double avgSeconds,
+            boolean bottleneck,
+            long fastCount,
+            long medCount,
+            long slowCount
+    ) {
+        this(step, name, reached, fromStartPct, fromPrevPct, dropPct, lost, quitHere, avgSeconds, bottleneck, fastCount, medCount, slowCount, 0L);
     }
 
     public long timedTotal() {
