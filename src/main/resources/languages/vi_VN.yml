@@ -12,8 +12,11 @@ command:
     - '<dark_gray> ○ <white>/funnel stats <funnel> [7d|30d|90d] <dark_gray>- <#BFC7D5>Xem phễu theo bước'
     - '<dark_gray> ○ <white>/funnel churn [7d|30d|90d] [new|returning|all] <dark_gray>- <#BFC7D5>Xem lý do thoát & 5 phút đầu'
     - '<dark_gray> ○ <white>/funnel features [7d|30d|90d] [adoption|friction] <dark_gray>- <#BFC7D5>Xem tính năng & rào cản'
+    - '<dark_gray> ○ <white>/funnel economy [7d|30d|90d] [all|free|paid|spend] <dark_gray>- <#BFC7D5>Xem dòng tiền & tốc độ PlayerPoints'
+    - '<dark_gray> ○ <white>/funnel segments [7d|30d|90d] [platform|monetization|acquisition|discord|checkin] <dark_gray>- <#BFC7D5>So sánh phân khúc Roblox-style'
     - '<dark_gray> ○ <white>/funnel heatmap <world> [quit_newbie|quit|death|presence] [7d|14d] <dark_gray>- <#BFC7D5>Top điểm nóng'
     - '<dark_gray> ○ <white>/funnel hooks <dark_gray>- <#BFC7D5>Xem trạng thái auto-hook các plugin'
+    - '<dark_gray> ○ <white>/funnel pdc <info|reset|migrate> [player] <dark_gray>- <#BFC7D5>Kiểm tra/nâng cấp PDC v5'
     - '<dark_gray> ○ <white>/funnel debug <dark_gray>- <#BFC7D5>Xem bộ đệm RAM & trạng thái flush'
     - '<dark_gray> ○ <white>/funnel reload <dark_gray>- <#BFC7D5>Tải lại cấu hình'
   step:
@@ -38,9 +41,9 @@ stats:
   invalid-range: '<#FF5A6E>Khoảng thời gian chỉ nhận <white>7d</white>, <white>30d</white> hoặc <white>90d</white>.'
   header: '<#A8D8EA>Phễu {funnel} <dark_gray>({range})'
   summary: '<dark_gray> ○ <white>Bắt đầu: <yellow>{started}</yellow> · Hoàn thành: <#55D68A>{completion}%</#55D68A> · Điểm nghẽn: <#FF5A6E>{bottleneck}'
-  step-line-good: '<dark_gray> ○ <white>Bước {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#55D68A>{from_prev}%</#55D68A>, rớt {lost}, thoát {quit_here}, TB <#5899EE>{avg_time}</#5899EE>)'
-  step-line-warn: '<dark_gray> ○ <white>Bước {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FFA94D>{from_prev}%</#FFA94D>, rớt {lost}, thoát {quit_here}, TB <#5899EE>{avg_time}</#5899EE>)'
-  step-line-bad: '<dark_gray> ○ <white>Bước {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FF5A6E>{from_prev}%</#FF5A6E>, rớt {lost}, thoát {quit_here}, TB <#5899EE>{avg_time}</#5899EE>)'
+  step-line-good: '<dark_gray> ○ <white>Bước {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#55D68A>{from_prev}%</#55D68A>, rớt {lost}, thoát {quit_here}, TB <#5899EE>{avg_time}</#5899EE>, nhanh {fast_pct}%)'
+  step-line-warn: '<dark_gray> ○ <white>Bước {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FFA94D>{from_prev}%</#FFA94D>, rớt {lost}, thoát {quit_here}, TB <#5899EE>{avg_time}</#5899EE>, chậm {slow_pct}%)'
+  step-line-bad: '<dark_gray> ○ <white>Bước {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FF5A6E>{from_prev}%</#FF5A6E>, rớt {lost}, thoát {quit_here}, TB <#5899EE>{avg_time}</#5899EE>, chậm {slow_pct}%)'
   no-data: '<#BFC7D5>Chưa có dữ liệu funnel trong khoảng thời gian này.'
   no-bottleneck: 'Chưa có'
 
@@ -48,7 +51,7 @@ churn:
   invalid-segment: '<#FF5A6E>Phân khúc chỉ nhận <white>all</white>, <white>new</white> hoặc <white>returning</white>.'
   header: '<#A8D8EA>Chẩn đoán thoát game <dark_gray>({range} · {segment})'
   overview: '<dark_gray> ○ <white>Tổng lượt thoát: <yellow>{total}</yellow> · Thoát sớm dưới 5p: <#FFA94D>{early_pct}%</#FFA94D> · Insight: <#BFC7D5>{insight}'
-  cohort: '<dark_gray> ○ <white>Người mới: <yellow>{new_players}</yellow> · D1: <#55D68A>{d1}%</#55D68A> · D3: <#55D68A>{d3}%</#55D68A> · D7: <#55D68A>{d7}%</#55D68A>'
+  cohort: '<dark_gray> ○ <white>Người mới: <yellow>{new_players}</yellow> · D1: <#55D68A>{d1}%</#55D68A> · D3: <#55D68A>{d3}%</#55D68A> · D7: <#55D68A>{d7}%</#55D68A> · D14: <#5899EE>{d14}%</#5899EE> · D30: <#5899EE>{d30}%</#5899EE>'
   first-five: '<dark_gray> ○ <white>5p đầu: <dark_gray>Rời spawn <yellow>{moved}%</yellow> · Tương tác <yellow>{engaged}%</yellow> · Lệnh/Menu <yellow>{cmd_gui}%</yellow> · Chết sớm <#FF5A6E>{death}%</#FF5A6E>'
   reason-line: '<dark_gray> ○ <white>{reason}: <yellow>{count}</yellow> <dark_gray>({pct}%)'
   no-data: '<#BFC7D5>Chưa có dữ liệu thoát game trong khoảng thời gian này.'
@@ -68,7 +71,7 @@ debug:
   lines:
     - '<#A8D8EA>Trạng thái LeDatFunnel'
     - '<dark_gray> ○ <white>Server ID: <yellow>{server_id}</yellow> · Phiên online: <yellow>{sessions}</yellow> · Auto-hook: <#55D68A>{active_hooks}</#55D68A>'
-    - '<dark_gray> ○ <white>Hàng đợi RAM: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat · <yellow>{feature_keys}</yellow> feature'
+    - '<dark_gray> ○ <white>Hàng đợi RAM: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat · <yellow>{feature_keys}</yellow> feature · <yellow>{econ_keys}</yellow> econ · <yellow>{segment_keys}</yellow> segment'
     - '<dark_gray> ○ <white>Flush cuối: <#5899EE>{last_flush}</#5899EE> ({last_duration}ms) · Từ điển: <yellow>{dict_size}</yellow> mục'
     - '<dark_gray> ○ <white>Lỗi flush liên tiếp: <#FFA94D>{failures}</#FFA94D> · Bỏ qua do tràn bộ đệm: <#FF5A6E>{dropped}</#FF5A6E>'
     - '<dark_gray> ○ <white>Lỗi DB gần nhất: <#BFC7D5>{last_error}'
@@ -78,6 +81,23 @@ features:
   header: '<#A8D8EA>{kind} <dark_gray>({range} · {server})'
   line: '<dark_gray> ○ <white>#{rank} {name}: <yellow>{unique}</yellow> người · <yellow>{uses}</yellow> lượt <dark_gray>({pct}%)'
   no-data: '<#BFC7D5>Chưa có dữ liệu tính năng hoặc rào cản trong khoảng thời gian này.'
+
+economy:
+  invalid-flow: '<#FF5A6E>Luồng dữ liệu chỉ nhận <white>all</white>, <white>free</white>, <white>paid</white> hoặc <white>spend</white>.'
+  no-data: '<#BFC7D5>Chưa có dữ liệu kinh tế PlayerPoints trong khoảng thời gian này.'
+  header: '<#A8D8EA>Kinh Tế PlayerPoints <dark_gray>({range} · {server})'
+  velocity: '<dark_gray> ○ <white>Tốc độ TB (<yellow>{hours}h</yellow>): <dark_gray>Kiếm Free <#55D68A>{free_rate} PP/h</#55D68A> · Nạp <#5899EE>{paid_rate} PP/h</#5899EE> · Tiêu <#FFA94D>{spend_rate} PP/h</#FFA94D> · Hút PP <#FF5A6E>{sink_pct}%</#FF5A6E>'
+  totals: '<dark_gray> ○ <white>Tổng lưu lượng: <dark_gray>Free <yellow>{free}</yellow> · Nạp <yellow>{paid}</yellow> · Tiêu <yellow>{spend}</yellow> · P2P <yellow>{p2p}</yellow>'
+  section-free: '<#55D68A>Top nguồn kiếm Free PlayerPoints:'
+  section-paid: '<#5899EE>Top nguồn nạp Paid PlayerPoints:'
+  section-spend: '<#FFA94D>Top nơi tiêu PlayerPoints:'
+  line: '<dark_gray> ○ <white>#{rank} {name}: <yellow>{amount} PP</yellow> <dark_gray>({tx} lượt, {unique} người, {pct}%)'
+
+segments:
+  invalid-dim: '<#FF5A6E>Chiều phân khúc chỉ nhận <white>platform</white>, <white>monetization</white>, <white>acquisition</white>, <white>discord</white> hoặc <white>checkin</white>.'
+  no-data: '<#BFC7D5>Chưa có dữ liệu phân khúc người chơi trong khoảng thời gian này.'
+  header: '<#A8D8EA>Phân Khúc {dim} <dark_gray>({range} · {server}) <dark_gray>- <#FFA94D>{insight}'
+  line: '<dark_gray> ○ <white>{bucket}: <yellow>{active}</yellow> người · TB <yellow>{avg_mins}m</yellow> · Thoát <5p <#FFA94D>{early_pct}%</#FFA94D> · D1 <#55D68A>{d1}%</#55D68A> · D7 <#5899EE>{d7}%</#5899EE> · Nạp <#55D68A>{payer_pct}%</#55D68A>'
 
 feature:
   kind:
@@ -101,6 +121,17 @@ report:
   failed: '<#FF5A6E>Không thể tải báo cáo. <#BFC7D5>Kiểm tra kết nối cơ sở dữ liệu.'
   na: 'N/A'
 
+pdc:
+  invalid-action: '<#FF5A6E>Thao tác chỉ nhận <white>info</white>, <white>reset</white> hoặc <white>migrate</white>.'
+  empty: '<#FFA94D>Chưa có dữ liệu PDC Funnel cho <#57C7FF>{player}'
+  reset-success: '<#55D68A>Đã đặt lại và khởi tạo mới PDC v5 cho <#57C7FF>{player}'
+  migrated: '<#55D68A>Đã ghi/nâng cấp PDC v{version} cho <yellow>{count}</yellow> người chơi online.'
+  info:
+    - '<#A8D8EA>PDC Funnel v{version} · <#57C7FF>{player} <dark_gray>({bytes}B · {state})'
+    - '<dark_gray> ○ <white>Cohort FirstDay: <yellow>{first_day}</yellow> · RetMask: <#5899EE>{ret_mask}</#5899EE> · Phiên: <yellow>{sessions}</yellow> · Tổng chơi: <yellow>{playtime}m</yellow> · Streak: <#55D68A>{streak}d</#55D68A>'
+    - '<dark_gray> ○ <white>Hồ sơ & Tag: <#BFC7D5>{flags}'
+    - '<dark_gray> ○ <white>Phễu Onboarding: <#BFC7D5>{funnels}'
+
 insight:
   funnel-bottleneck: 'Bước {step} "{name}" làm rớt {rate}% người chơi'
   early-quit-spike: '{rate}% người mới thoát dưới 5 phút (chủ yếu: {reason})'
@@ -108,6 +139,11 @@ insight:
   spawn-confusion: '{rate}% người mới không rời khu Spawn trong 5 phút đầu'
   newbie-pvp-churn: '{rate}% người mới thoát ngay sau khi bị PvP giết'
   slow-step: 'Bước {step} "{name}" mất trung bình {time}, cao bất thường'
+  step-slow-distribution: 'Bước {step} "{name}" có {rate}% người mất trên 5 phút để qua'
+  segment-bedrock-gap: 'Người chơi Bedrock thoát sớm {bedrock_pct}% so với Java {java_pct}%'
+  segment-discord-lift: 'Nhóm đã liên kết Discord giữ chân D1 {linked_d1}% (chưa link {unlinked_d1}%)'
+  segment-referral-lift: 'Người từ giới thiệu đạt D1 {ref_d1}% (tự nhiên {org_d1}%)'
+  segment-checkin-lift: 'Nhóm Streak điểm danh 7+ đạt D1 {streak_d1}% (không streak {none_d1}%)'
   healthy: 'Chưa phát hiện điểm nghẽn nghiêm trọng'
   not-enough-data: 'Chưa đủ mẫu (cần tối thiểu {min_sample} lượt)'
 
@@ -119,6 +155,7 @@ reason:
   quit-after-pve-death: 'Thoát ngay sau khi chết PvE'
   zero-progress-idle: 'Đứng im tại Spawn không tương tác'
   stuck-in-funnel: 'Thoát khi đang làm dở Funnel'
+  quit-after-tutorial-complete: 'Thoát ngay sau khi hoàn tất Tutorial'
 
 bucket:
   under-1m: 'Dưới 1 phút'
@@ -138,6 +175,30 @@ segment:
   all: 'Tất cả'
   new: 'Người mới'
   returning: 'Người cũ'
+  dim:
+    platform: 'Nền Tảng (Java / Bedrock)'
+    monetization: 'Chi Tiêu (Free / Payer)'
+    acquisition: 'Nguồn Đến (Referral)'
+    discord: 'Liên Kết Discord'
+    checkin: 'Chuỗi Điểm Danh'
+  bucket:
+    platform:
+      '0': 'Java Edition'
+      '1': 'Bedrock (PE/Geyser)'
+    monetization:
+      '0': 'Người chơi Free'
+      '1': 'Đã Nạp (Payer)'
+      '2': 'Nạp Lặp Lại (Repeat)'
+    acquisition:
+      '0': 'Tự nhiên (Organic)'
+      '1': 'Qua Giới Thiệu (Referred)'
+    discord:
+      '0': 'Chưa liên kết Discord'
+      '1': 'Đã liên kết Discord'
+    checkin:
+      '0': 'Chưa điểm danh'
+      '1': 'Streak 1 - 6 ngày'
+      '2': 'Streak 7+ ngày'
 
 gui:
   nav:
@@ -211,6 +272,22 @@ gui:
         - '<dark_gray> ○ <white>Auto-hook hoạt động: <#55D68A>{hooks}</#55D68A>'
         - ' '
         - '<#A8D8EA>Nhấn <white>để xem tính năng & lỗi'
+    economy:
+      name: '<#FFA94D>Kinh Tế PlayerPoints'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Nguồn / Sink ghi nhận: <yellow>{sources}'
+        - '<dark_gray> ○ <white>Bộ lọc: <yellow>{range} <dark_gray>· <yellow>{server}'
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem tốc độ kiếm/tiêu PlayerPoints'
+    segments:
+      name: '<#55D68A>So Sánh Phân Khúc'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>5 chiều: <#BFC7D5>Java/Bedrock, Free/Nạp, Referral, Discord, Streak'
+        - '<dark_gray> ○ <white>Bộ lọc: <yellow>{range} <dark_gray>· <yellow>{server}'
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để so sánh giữ chân & thời lượng chơi'
     heatmap:
       name: '<aqua>Bản Đồ Nhiệt Server'
       lore:
@@ -269,6 +346,7 @@ gui:
         - '<dark_gray> ○ <white>Mất ở bước này: <yellow>{lost}</yellow> <dark_gray>(rớt <#FF5A6E>{drop}%</#FF5A6E>)'
         - '<dark_gray> ○ <white>Thoát game tại bước: <yellow>{quit_here}</yellow> lượt'
         - '<dark_gray> ○ <white>Thời gian TB tới bước: <#5899EE>{avg_time}'
+        - '<dark_gray> ○ <white>Phân bố tốc độ: <#55D68A>{fast_pct}% <1p</#55D68A> · <yellow>{med_pct}% 1-5p</yellow> · <#FF5A6E>{slow_pct}% >5p</#FF5A6E>'
         - ' '
         - '<#BFC7D5>Cohort theo bộ lọc <white>{range}'
       bottleneck-line: '<#FF5A6E>Điểm nghẽn lớn nhất của phễu'
@@ -305,6 +383,8 @@ gui:
         - '<dark_gray> ○ <white>Quay lại D1: <#55D68A>{d1}%</#55D68A> <dark_gray>(cohort {d1_cohort})'
         - '<dark_gray> ○ <white>Quay lại D3: <#55D68A>{d3}%</#55D68A> <dark_gray>(cohort {d3_cohort})'
         - '<dark_gray> ○ <white>Quay lại D7: <#55D68A>{d7}%</#55D68A> <dark_gray>(cohort {d7_cohort})'
+        - '<dark_gray> ○ <white>Quay lại D14: <#5899EE>{d14}%</#5899EE> <dark_gray>(cohort {d14_cohort})'
+        - '<dark_gray> ○ <white>Quay lại D30: <#5899EE>{d30}%</#5899EE> <dark_gray>(cohort {d30_cohort})'
     rp-kick:
       name: '<aqua>Lỗi Kỹ Thuật Khi Vào'
       lore:
@@ -422,6 +502,100 @@ gui:
       lore:
         - ' '
         - '<#BFC7D5>Chưa ghi nhận tính năng hoặc rào cản trong bộ lọc này.'
+  economy:
+    title: 'PlayerPoints <dark_gray>›</dark_gray> {tab} <dark_gray>({page}/{pages})'
+    tab-name-free: 'Kiếm Free'
+    tab-name-paid: 'Nạp (Paid)'
+    tab-name-spend: 'Tiêu (Sink)'
+    tab-free:
+      name: '<#55D68A>Nguồn Kiếm Free'
+      lore:
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem nơi người chơi kiếm PP miễn phí'
+    tab-free-active:
+      name: '<#55D68A>Nguồn Kiếm Free'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Trạng thái: <#55D68A>Đang chọn'
+    tab-paid:
+      name: '<#5899EE>Nguồn Nạp (Paid)'
+      lore:
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem lượng PP từ nạp/topup'
+    tab-paid-active:
+      name: '<#5899EE>Nguồn Nạp (Paid)'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Trạng thái: <#5899EE>Đang chọn'
+    tab-spend:
+      name: '<#FFA94D>Nơi Tiêu (Sink)'
+      lore:
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để xem nơi tiêu PlayerPoints'
+    tab-spend-active:
+      name: '<#FF5A6E>Nơi Tiêu (Sink)'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Trạng thái: <#FF5A6E>Đang chọn'
+    summary:
+      name: '<#FFA94D>Tốc Độ & Cân Bằng PlayerPoints'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Tổng giờ chơi hoạt động: <yellow>{hours}h'
+        - '<dark_gray> ○ <white>Tốc độ kiếm Free: <#55D68A>{free_rate} PP/giờ'
+        - '<dark_gray> ○ <white>Tốc độ nạp Paid: <#5899EE>{paid_rate} PP/giờ'
+        - '<dark_gray> ○ <white>Tốc độ tiêu (Sink): <#FFA94D>{spend_rate} PP/giờ'
+        - '<dark_gray> ○ <white>Tỉ lệ hút PP (Sink Ratio): <#FF5A6E>{sink_pct}%'
+        - ' '
+        - '<dark_gray> ○ <white>Tổng Free: <yellow>{free_total}</yellow> · Nạp: <yellow>{paid_total}'
+        - '<dark_gray> ○ <white>Tổng Tiêu: <yellow>{spend_total}</yellow> · P2P: <yellow>{p2p_total}'
+    item:
+      name: '<#FFA94D>#{rank} {name}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Server: <yellow>{server}</yellow> · Key: <#BFC7D5>{key}'
+        - '<dark_gray> ○ <white>Tổng lượng PP: <yellow>{amount} PP</yellow> <dark_gray>({pct}%)'
+        - '<dark_gray> ○ <white>Giao dịch: <yellow>{tx}</yellow> · Người dùng/ngày: <yellow>{unique}'
+        - '<dark_gray> ○ <white>Trung bình: <yellow>{avg}</yellow> · Lớn nhất: <yellow>{max} PP'
+        - ' '
+        - '<#BFC7D5>Tổng hợp theo ngày từ PlayerPoints + PDC v3'
+    empty:
+      name: '<#BFC7D5>Chưa có dữ liệu PlayerPoints'
+      lore:
+        - ' '
+        - '<#BFC7D5>Chưa ghi nhận giao dịch PlayerPoints trong bộ lọc này.'
+  segments:
+    title: 'Phân Khúc <dark_gray>›</dark_gray> {dim} <dark_gray>({range})'
+    tab:
+      name: '<aqua>{dim}'
+      lore:
+        - ' '
+        - '<#A8D8EA>Nhấn <white>để so sánh theo chiều này'
+    tab-active:
+      name: '<#55D68A>{dim}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Trạng thái: <#55D68A>Đang chọn'
+    insight:
+      name: '<aqua>Chẩn Đoán Phân Khúc'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Phát hiện: <#FFA94D>{insight}'
+        - '<dark_gray> ○ <white>Khoảng thời gian: <yellow>{range}'
+    card:
+      name: '<#55D68A>{bucket}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Người dùng hoạt động: <yellow>{active}</yellow> <dark_gray>(Mới: {new_users})'
+        - '<dark_gray> ○ <white>Tổng phiên chơi: <yellow>{sessions}</yellow> · TB: <yellow>{avg_mins} phút/phiên'
+        - '<dark_gray> ○ <white>Thoát sớm dưới 5p: <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Giữ chân D1: <#55D68A>{d1}%</#55D68A> · D7: <#5899EE>{d7}%</#5899EE>'
+        - '<dark_gray> ○ <white>Tỉ lệ chuyển đổi Nạp: <#55D68A>{payer_pct}%</#55D68A> <dark_gray>({payers} người nạp)'
+    empty:
+      name: '<#BFC7D5>Chưa có dữ liệu phân khúc'
+      lore:
+        - ' '
+        - '<#BFC7D5>Chưa ghi nhận đủ phiên chơi trong bộ lọc này.'
 
 dialog:
   filter:
@@ -442,7 +616,9 @@ dialog:
       - '<dark_gray> ○ <white>Điểm nghẽn: <#BFC7D5>Bước làm mất nhiều người chơi nhất (đủ mẫu tối thiểu).'
       - '<dark_gray> ○ <white>5 phút đầu: <#BFC7D5>Kiểm tra người mới có rời Spawn, tương tác, dùng lệnh hay chết sớm không.'
       - '<dark_gray> ○ <white>D1 / D3 / D7: <#BFC7D5>% người mới quay lại sau 1, 3, 7 ngày (chỉ tính cohort đủ tuổi).'
+      - '<dark_gray> ○ <white>D14 / D30 & Phân Khúc: <#BFC7D5>So sánh giữ chân và thời lượng chơi giữa Java/Bedrock, Free/Nạp, Referral, Discord và Streak.'
       - '<dark_gray> ○ <white>Heatmap: <#BFC7D5>Gom điểm thoát/chết/mật độ theo ô tọa độ để tìm vị trí gây kẹt.'
+      - '<dark_gray> ○ <white>PlayerPoints Velocity: <#BFC7D5>Đo tốc độ kiếm Free, Nạp và Tiêu tính trên mỗi giờ chơi thực (trừ Fake/Clone).'
 
 bedrock:
   hub-title: 'LeDatFunnel Analytics'
@@ -450,6 +626,8 @@ bedrock:
   btn-funnels: 'Phễu Hành Trình ({count})'
   btn-churn: 'Lý Do Thoát & 5p Đầu ({total})'
   btn-features: 'Tính Năng & Rào Cản ({count})'
+  btn-economy: 'Kinh Tế PlayerPoints ({count})'
+  btn-segments: 'So Sánh Phân Khúc'
   btn-heatmap: 'Bản Đồ Nhiệt ({worlds})'
   btn-filter: 'Thay Đổi Bộ Lọc'
   btn-help: 'Hướng Dẫn Chỉ Số'
@@ -461,7 +639,7 @@ bedrock:
   detail-content: 'Bắt đầu: {started} | Hoàn thành: {completion}% | Điểm nghẽn: {bottleneck}'
   detail-step-line: 'Bước {step} · {name}: {reached} ({from_prev}%, thoát {quit_here})'
   churn-title: 'Chẩn Đoán Thoát Game ({range})'
-  churn-content: 'Phân khúc: {segment} | Tổng thoát: {total} (dưới 5p: {early_pct}%)\nMới: {new_players} | D1: {d1}% | D3: {d3}% | D7: {d7}%\n5p đầu: Rời spawn {moved}% | Tương tác {engaged}% | Lệnh/Menu {cmd_gui}% | Chết {death}%\nInsight: {insight}'
+  churn-content: 'Phân khúc: {segment} | Tổng thoát: {total} (dưới 5p: {early_pct}%)\nMới: {new_players} | D1: {d1}% | D3: {d3}% | D7: {d7}% | D14: {d14}% | D30: {d30}%\n5p đầu: Rời spawn {moved}% | Tương tác {engaged}% | Lệnh/Menu {cmd_gui}% | Chết {death}%\nInsight: {insight}'
   churn-reason-line: ' - {reason}: {count} ({pct}%)'
   heatmap-title: 'Bản Đồ Nhiệt ({server})'
   heatmap-content: 'Chọn world để xem điểm nóng:'
@@ -472,3 +650,11 @@ bedrock:
   features-content: 'Nhóm: {kind} | Tổng lượt: {uses}'
   features-line: '#{rank} {name}: {unique} người · {uses} lượt ({pct}%)'
   btn-features-toggle: 'Chuyển sang {kind}'
+  economy-title: 'PlayerPoints · {tab} ({range})'
+  economy-content: 'Tốc độ ({hours}h): Free {free_rate} PP/h | Tiêu {spend_rate} PP/h | Hút PP: {sink_pct}%\nDanh mục {tab}:'
+  economy-line: '#{rank} {name}: {amount} PP ({unique} người, {pct}%)'
+  btn-economy-toggle: 'Xem tab: {tab}'
+  segments-title: 'Phân Khúc · {dim} ({range})'
+  segments-content: 'Chiều: {dim}\nInsight: {insight}'
+  segments-line: '{bucket}: {active} người | TB {avg_mins}m | <5p {early_pct}% | D1 {d1}% | Nạp {payer_pct}%'
+  btn-segments-toggle: 'Đổi chiều: {dim}'

@@ -11,6 +11,8 @@ public record DebugSnapshot(
         int quitKeys,
         int heatKeys,
         int featureKeys,
+        int econKeys,
+        int segmentKeys,
         int activeHooks,
         long lastFlushEpochSec,
         long lastFlushDurationMs,
@@ -19,4 +21,24 @@ public record DebugSnapshot(
         long droppedOnOverflow,
         String lastError
 ) {
+    public DebugSnapshot(
+            String serverId,
+            int activeSessions,
+            int funnelKeys,
+            int cohortKeys,
+            int quitKeys,
+            int heatKeys,
+            int featureKeys,
+            int econKeys,
+            int activeHooks,
+            long lastFlushEpochSec,
+            long lastFlushDurationMs,
+            int dictSize,
+            int consecutiveFailures,
+            long droppedOnOverflow,
+            String lastError
+    ) {
+        this(serverId, activeSessions, funnelKeys, cohortKeys, quitKeys, heatKeys, featureKeys, econKeys, 0,
+                activeHooks, lastFlushEpochSec, lastFlushDurationMs, dictSize, consecutiveFailures, droppedOnOverflow, lastError);
+    }
 }

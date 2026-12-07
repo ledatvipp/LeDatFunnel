@@ -34,8 +34,20 @@ public final class FunnelRules {
         }
     }
 
-    public record StepAggregate(long reached, long timed, long sumSecs, long quitHere) {
-        public static final StepAggregate ZERO = new StepAggregate(0, 0, 0, 0);
+    public record StepAggregate(
+            long reached,
+            long timed,
+            long sumSecs,
+            long quitHere,
+            long fastCount,
+            long medCount,
+            long slowCount
+    ) {
+        public StepAggregate(long reached, long timed, long sumSecs, long quitHere) {
+            this(reached, timed, sumSecs, quitHere, 0L, 0L, 0L);
+        }
+
+        public static final StepAggregate ZERO = new StepAggregate(0, 0, 0, 0, 0, 0, 0);
     }
 
     /**
@@ -95,12 +107,18 @@ public final class FunnelRules {
         long[] reached = new long[totalSteps + 1];
         long[] quitHere = new long[totalSteps + 1];
         double[] avgSecs = new double[totalSteps + 1];
+        long[] fastCounts = new long[totalSteps + 1];
+        long[] medCounts = new long[totalSteps + 1];
+        long[] slowCounts = new long[totalSteps + 1];
 
         for (int s = 1; s <= totalSteps; s++) {
             StepAggregate agg = aggregates.getOrDefault(s, StepAggregate.ZERO);
             reached[s] = agg.reached();
             quitHere[s] = agg.quitHere();
             avgSecs[s] = agg.timed() > 0 ? (double) agg.sumSecs() / agg.timed() : 0.0;
+            fastCounts[s] = agg.fastCount();
+            medCounts[s] = agg.medCount();
+            slowCounts[s] = agg.slowCount();
         }
 
         int bottleneckStep = -1;
@@ -152,7 +170,10 @@ public final class FunnelRules {
                     lost,
                     quitHere[s],
                     avgSecs[s],
-                    s == bottleneckStep
+                    s == bottleneckStep,
+                    fastCounts[s],
+                    medCounts[s],
+                    slowCounts[s]
             ));
         }
 

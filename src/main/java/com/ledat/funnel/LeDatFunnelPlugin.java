@@ -18,16 +18,25 @@ import com.ledat.funnel.service.GrafanaExporter;
 import com.ledat.funnel.service.MaintenanceService;
 import com.ledat.funnel.service.ReportService;
 import com.ledat.funnel.service.TrackingService;
+import com.ledat.funnel.service.WorldMapScanner;
+import com.ledat.funnel.storage.DedicatedMysqlDatabaseProvider;
 import com.ledat.funnel.storage.FunnelRepository;
 import org.bukkit.Bukkit;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import vn.ledat.platform.api.LeDatPlatformApi;
 import vn.ledat.platform.api.LeDatPlatformProvider;
+import vn.ledat.platform.api.database.DatabaseProvider;
 import vn.ledat.platform.api.scheduler.LeDatScheduler;
 
+import java.io.File;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -35,9 +44,12 @@ import java.util.concurrent.TimeUnit;
  */
 public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
 
-    private static final int CONFIG_VERSION = 2;
+    private static final int CONFIG_VERSION = 5;
 
+    private HookManager hookManager;
     private LeDatPlatformApi platform;
+    private DatabaseProvider activeDatabase;
+    private boolean ownsDedicatedDatabase;
     private TrackingService trackingService;
     private FlushService flushService;
     private MaintenanceService maintenanceService;
@@ -63,16 +75,36 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
             return;
         }
 
-        if (!platform.database().mode().sql()) {
-            getLogger().severe("LeDatFunnel requires SQL storage mode (MYSQL, SHARED_MYSQL, or SQLITE), found "
-                    + platform.database().mode() + "; disabling plugin.");
-            getServer().getPluginManager().disablePlugin(this);
-            return;
+        CompiledConfig cfg = compiled.config();
+        if (cfg.database().enabled()) {
+            try {
+                activeDatabase = new DedicatedMysqlDatabaseProvider(this, platform, cfg.database());
+                ownsDedicatedDatabase = true;
+                getLogger().info("Using dedicated Shared MySQL database: " + cfg.database().host()
+                        + ":" + cfg.database().port() + "/" + cfg.database().database());
+            } catch (Throwable ex) {
+                getLogger().severe("Failed to connect dedicated Shared MySQL database: " + ex.getMessage());
+                getServer().getPluginManager().disablePlugin(this);
+                return;
+            }
+        } else {
+            activeDatabase = platform.database();
+            ownsDedicatedDatabase = false;
+            if (!activeDatabase.mode().sql()) {
+                getLogger().severe("LeDatFunnel requires SQL storage mode (MYSQL, SHARED_MYSQL, or SQLITE), found "
+                        + activeDatabase.mode() + "; disabling plugin.");
+                getServer().getPluginManager().disablePlugin(this);
+                return;
+            }
         }
 
-        CompiledConfig cfg = compiled.config();
-        Counters counters = new Counters(cfg.maxCellsPerWorldPerDay(), cfg.maxFeaturesPerDay(), cfg.maxUnknownCommandsPerDay());
-        FunnelRepository repository = new FunnelRepository(platform.database());
+        Counters counters = new Counters(
+                cfg.maxCellsPerWorldPerDay(),
+                cfg.maxFeaturesPerDay(),
+                cfg.maxUnknownCommandsPerDay(),
+                cfg.maxEconSourcesPerDay()
+        );
+        FunnelRepository repository = new FunnelRepository(activeDatabase);
         trackingService = new TrackingService(this, cfg, counters);
         flushService = new FlushService(this, trackingService, repository);
         maintenanceService = new MaintenanceService(this, platform, trackingService, repository);
@@ -81,9 +113,12 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         GrafanaExporter grafanaExporter = new GrafanaExporter(this, platform, trackingService, repository);
 
         HookManager hookManager = new HookManager(this, platform, trackingService);
+        this.hookManager = hookManager;
         trackingService.setHookManager(hookManager);
+        trackingService.setBedrockPredicate(p -> platform.forms().canOpen(p));
         hookManager.installAll();
 
+        File pluginsDir = getDataFolder().getParentFile();
         repository.migrate()
                 .thenCompose(ignored -> flushService.initDictionary())
                 .exceptionally(error -> {
@@ -116,6 +151,30 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         long maintenanceTicks = 24L * 60L * 60L * 20L;
         scheduler.runAsyncRepeating("funnel-maintenance", maintenanceService::runCleanup, 1200L, maintenanceTicks);
 
+        // Load DeluxeMenus/zMenu YAML economy catalog async on startup and scan all loaded + dynamic worlds
+        scheduler.runAsyncLater("funnel-menu-catalog", () -> trackingService.reloadMenuCatalog(pluginsDir), 40L);
+        scheduler.runGlobalLater(() -> {
+            List<WorldMapScanner.DictUpsert> mapEntries = WorldMapScanner.scanLoadedWorlds(this, trackingService);
+            flushService.registerWorldMapMetadata(mapEntries);
+        }, 200L);
+        pm.registerEvents(new Listener() {
+            @EventHandler
+            public void onWorldLoad(WorldLoadEvent event) {
+                World loaded = event.getWorld();
+                if (trackingService.config().blacklistWorlds().contains(loaded.getName())) {
+                    return;
+                }
+                scheduler.runGlobalLater(() -> {
+                    List<WorldMapScanner.DictUpsert> entries = WorldMapScanner.scanSingleWorld(LeDatFunnelPlugin.this, trackingService, loaded);
+                    flushService.registerWorldMapMetadata(entries);
+                }, 60L);
+            }
+        }, this);
+        scheduler.runGlobalRepeating(() -> {
+            List<WorldMapScanner.DictUpsert> entries = WorldMapScanner.scanActiveWorlds(this, trackingService);
+            flushService.registerWorldMapMetadata(entries);
+        }, 12000L, 12000L);
+
         for (Player online : Bukkit.getOnlinePlayers()) {
             trackingService.handleJoin(online, true);
         }
@@ -133,9 +192,16 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
             if (flushService != null) {
                 flushService.flushNow().get(5, TimeUnit.SECONDS);
             }
-            platform.database().flush(this).get(5, TimeUnit.SECONDS);
+            if (ownsDedicatedDatabase && activeDatabase != null) {
+                activeDatabase.close();
+            } else {
+                platform.database().flush(this).get(5, TimeUnit.SECONDS);
+            }
         } catch (Exception error) {
             getLogger().warning("Could not complete shutdown flush cleanly: " + error.getMessage());
+        }
+        if (hookManager != null) {
+            hookManager.uninstallAll();
         }
         if (funnelMenus != null) {
             funnelMenus.shutdown();

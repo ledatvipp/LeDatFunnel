@@ -5,6 +5,8 @@ import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.model.ChurnReport;
 import com.ledat.funnel.model.CohortReport;
 import com.ledat.funnel.model.DurationBucket;
+import com.ledat.funnel.model.EconEntry;
+import com.ledat.funnel.model.EconReport;
 import com.ledat.funnel.model.FeatureEntry;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.FeatureReport;
@@ -16,6 +18,9 @@ import com.ledat.funnel.model.HotspotEntry;
 import com.ledat.funnel.model.Insight;
 import com.ledat.funnel.model.PlayerSegment;
 import com.ledat.funnel.model.QuitReasonCode;
+import com.ledat.funnel.model.SegmentDimension;
+import com.ledat.funnel.model.SegmentEntry;
+import com.ledat.funnel.model.SegmentReport;
 import com.ledat.funnel.model.StepReport;
 import com.ledat.funnel.service.ReportService;
 import com.ledat.funnel.service.ReportService.HubSummary;
@@ -41,6 +46,7 @@ import vn.ledat.platform.api.gui.GuiService;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -56,6 +62,8 @@ public final class FunnelMenus {
     public static final String DETAIL = "funnel:detail";
     public static final String CHURN = "funnel:churn";
     public static final String FEATURES = "funnel:features";
+    public static final String ECONOMY = "funnel:economy";
+    public static final String SEGMENTS = "funnel:segments";
     public static final String HEATMAP = "funnel:heatmap";
     public static final String HOTSPOTS = "funnel:hotspots";
 
@@ -88,6 +96,8 @@ public final class FunnelMenus {
                 .register(DETAIL, this::buildDetail)
                 .register(CHURN, this::buildChurn)
                 .register(FEATURES, this::buildFeatures)
+                .register(ECONOMY, this::buildEconomy)
+                .register(SEGMENTS, this::buildSegments)
                 .register(HEATMAP, this::buildHeatmapWorlds)
                 .register(HOTSPOTS, this::buildHotspots);
         this.items = navigator.items();
@@ -172,6 +182,34 @@ public final class FunnelMenus {
         });
     }
 
+    private void openEconomy(Player player, int tab, boolean push) {
+        Filter filter = reports.getFilter(player.getUniqueId());
+        String cacheKey = "econ:" + filter.rangeDays() + ":" + filter.serverId() + ":" + filter.segment().id();
+        loadAsyncAndOpen(player, cacheKey, () -> reports.loadEconomy(filter), report -> {
+            MenuView view = MenuView.of(ECONOMY, Map.of("tab", tab, "report", report));
+            if (push) {
+                navigator.open(player, view);
+            } else {
+                navigator.back(player);
+                navigator.open(player, view);
+            }
+        });
+    }
+
+    private void openSegments(Player player, SegmentDimension dim, boolean push) {
+        Filter filter = reports.getFilter(player.getUniqueId());
+        String cacheKey = "seg:" + filter.rangeDays() + ":" + filter.serverId() + ":" + dim.id();
+        loadAsyncAndOpen(player, cacheKey, () -> reports.loadSegments(filter, dim), report -> {
+            MenuView view = MenuView.of(SEGMENTS, Map.of("dim", dim, "report", report));
+            if (push) {
+                navigator.open(player, view);
+            } else {
+                navigator.back(player);
+                navigator.open(player, view);
+            }
+        });
+    }
+
     private void openHeatmapWorlds(Player player) {
         Filter filter = reports.getFilter(player.getUniqueId());
         String cacheKey = "heatworlds:" + filter.serverId();
@@ -225,6 +263,7 @@ public final class FunnelMenus {
         int funnelCount = summary != null ? summary.funnelCount() : tracking.allKnownFunnels().size();
         int worldCount = summary != null ? summary.worldCount() : 0;
         int featureCount = summary != null ? summary.activeFeatureCount() : 0;
+        int econCount = summary != null ? summary.econSourceCount() : 0;
 
         String insightText = churn != null
                 ? resolveInsightPlain(locale, churn.insight())
@@ -247,7 +286,7 @@ public final class FunnelMenus {
                 "d1", d1Pct
         )));
 
-        int[] slots = MenuLayouts.hubSlots(5); // 10, 11, 13, 15, 16
+        int[] slots = MenuLayouts.hubSlots(7); // 10, 11, 12, 13, 14, 15, 16
         gui.button(slots[0], items.fromLang(Material.LADDER, locale, "gui.hub.funnels", Map.of(
                 "count", String.valueOf(funnelCount),
                 "range", rangeLabel,
@@ -265,11 +304,22 @@ public final class FunnelMenus {
                 "hooks", String.valueOf(tracking.activeHookCount())
         )), click -> openFeatures(click.player(), FeatureKind.ADOPTION, true));
 
-        gui.button(slots[3], items.fromLang(Material.FILLED_MAP, locale, "gui.hub.heatmap", Map.of(
+        gui.button(slots[3], items.fromLang(Material.SUNFLOWER, locale, "gui.hub.economy", Map.of(
+                "sources", String.valueOf(econCount),
+                "range", rangeLabel,
+                "server", serverLabel
+        )), click -> openEconomy(click.player(), 0, true));
+
+        gui.button(slots[4], items.fromLang(Material.COMPASS, locale, "gui.hub.segments", Map.of(
+                "range", rangeLabel,
+                "server", serverLabel
+        )), click -> openSegments(click.player(), SegmentDimension.PLATFORM, true));
+
+        gui.button(slots[5], items.fromLang(Material.FILLED_MAP, locale, "gui.hub.heatmap", Map.of(
                 "worlds", String.valueOf(worldCount)
         )), click -> openHeatmapWorlds(click.player()));
 
-        gui.button(slots[4], items.fromLang(Material.HOPPER, locale, "gui.hub.filter", Map.of(
+        gui.button(slots[6], items.fromLang(Material.HOPPER, locale, "gui.hub.filter", Map.of(
                 "range", rangeLabel,
                 "server", serverLabel,
                 "segment", platform.languages().plain(plugin, locale, filter.segment().langKey(), Map.of())
@@ -391,6 +441,9 @@ public final class FunnelMenus {
                         Map.entry("drop", InsightRules.formatPct(step.dropPct())),
                         Map.entry("quit_here", String.valueOf(step.quitHere())),
                         Map.entry("avg_time", step.avgSeconds() > 0 ? InsightRules.formatDuration(step.avgSeconds()) : "-"),
+                        Map.entry("fast_pct", InsightRules.formatPct(step.fastPct())),
+                        Map.entry("med_pct", InsightRules.formatPct(step.medPct())),
+                        Map.entry("slow_pct", InsightRules.formatPct(step.slowPct())),
                         Map.entry("range", report.rangeDays() + "d")
                 );
 
@@ -477,11 +530,18 @@ public final class FunnelMenus {
                     "death", InsightRules.formatPct(c.m5DeathPct())
             )));
 
-            gui.staticItem(12, items.fromLang(Material.RECOVERY_COMPASS, locale, "gui.churn.retention", Map.of(
-                    "new_players", String.valueOf(c.newPlayers()),
-                    "d1", InsightRules.formatPct(c.d1Pct()), "d1_cohort", String.valueOf(c.d1Cohort()),
-                    "d3", InsightRules.formatPct(c.d3Pct()), "d3_cohort", String.valueOf(c.d3Cohort()),
-                    "d7", InsightRules.formatPct(c.d7Pct()), "d7_cohort", String.valueOf(c.d7Cohort())
+            gui.staticItem(12, items.fromLang(Material.RECOVERY_COMPASS, locale, "gui.churn.retention", Map.ofEntries(
+                    Map.entry("new_players", String.valueOf(c.newPlayers())),
+                    Map.entry("d1", InsightRules.formatPct(c.d1Pct())),
+                    Map.entry("d1_cohort", String.valueOf(c.d1Cohort())),
+                    Map.entry("d3", InsightRules.formatPct(c.d3Pct())),
+                    Map.entry("d3_cohort", String.valueOf(c.d3Cohort())),
+                    Map.entry("d7", InsightRules.formatPct(c.d7Pct())),
+                    Map.entry("d7_cohort", String.valueOf(c.d7Cohort())),
+                    Map.entry("d14", InsightRules.formatPct(c.d14Pct())),
+                    Map.entry("d14_cohort", String.valueOf(c.d14Cohort())),
+                    Map.entry("d30", InsightRules.formatPct(c.d30Pct())),
+                    Map.entry("d30_cohort", String.valueOf(c.d30Cohort()))
             )));
 
             long rp = churn.byReason().getOrDefault(QuitReasonCode.RESOURCE_PACK_FAIL, 0L);
@@ -620,6 +680,198 @@ public final class FunnelMenus {
 
         addFilterButton(gui, locale, 6, filter, p -> openFeatures(p, activeKind, false));
         nav.navBar(gui, player, view, 6, totalPages, () -> helpDialog.open(player));
+        return gui.build();
+    }
+
+    private GuiService.PlatformGui buildEconomy(Player player, MenuView view, MenuNavigator nav) {
+        String locale = platform.languages().resolveLocale(player);
+        Filter filter = reports.getFilter(player.getUniqueId());
+        int activeTab = Math.max(0, Math.min(2, view.get("tab", Integer.class, 0)));
+        EconReport report = view.get("report", EconReport.class, EconReport.empty(filter.rangeDays(), filter.segment()));
+
+        List<EconEntry> entries = switch (activeTab) {
+            case 1 -> report.topPaidSources();
+            case 2 -> report.topSinks();
+            default -> report.topFreeSources();
+        };
+
+        MenuLayouts.Grid grid = MenuLayouts.grid(28);
+        int totalPages = MenuNavigator.totalPages(entries.size(), grid.pageSize());
+        int page = Math.min(view.page(), totalPages - 1);
+
+        String tabKey = switch (activeTab) {
+            case 1 -> "gui.economy.tab-name-paid";
+            case 2 -> "gui.economy.tab-name-spend";
+            default -> "gui.economy.tab-name-free";
+        };
+        GuiService.PlatformGui.Builder gui = platform.guis().gui(plugin, ECONOMY)
+                .title(text(locale, "gui.economy.title", Map.of(
+                        "tab", platform.languages().plain(plugin, locale, tabKey, Map.of()),
+                        "page", String.valueOf(page + 1),
+                        "pages", String.valueOf(totalPages)
+                )))
+                .size(54)
+                .cancelBottomClicks(true);
+
+        boolean freeActive = activeTab == 0;
+        ItemStack freeBtn = items.fromLang(Material.EMERALD, locale,
+                freeActive ? "gui.economy.tab-free-active" : "gui.economy.tab-free", Map.of());
+        if (freeActive) {
+            freeBtn.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
+        }
+        gui.button(2, freeBtn, click -> {
+            if (!freeActive) {
+                SoundPalette.CLICK.play(platform, plugin, click.player());
+                openEconomy(click.player(), 0, false);
+            }
+        });
+
+        boolean paidActive = activeTab == 1;
+        ItemStack paidBtn = items.fromLang(Material.DIAMOND, locale,
+                paidActive ? "gui.economy.tab-paid-active" : "gui.economy.tab-paid", Map.of());
+        if (paidActive) {
+            paidBtn.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
+        }
+        gui.button(3, paidBtn, click -> {
+            if (!paidActive) {
+                SoundPalette.CLICK.play(platform, plugin, click.player());
+                openEconomy(click.player(), 1, false);
+            }
+        });
+
+        gui.staticItem(4, items.fromLang(Material.GOLD_INGOT, locale, "gui.economy.summary", Map.of(
+                "free_total", String.valueOf(report.totalFreeEarned()),
+                "paid_total", String.valueOf(report.totalPaidEarned()),
+                "spend_total", String.valueOf(report.totalSpent()),
+                "p2p_total", String.valueOf(report.totalP2p()),
+                "free_rate", String.format(Locale.ROOT, "%.1f", report.freeEarnPerHour()),
+                "paid_rate", String.format(Locale.ROOT, "%.1f", report.paidEarnPerHour()),
+                "spend_rate", String.format(Locale.ROOT, "%.1f", report.spendPerHour()),
+                "sink_pct", InsightRules.formatPct(report.sinkRatioPct()),
+                "hours", String.format(Locale.ROOT, "%.1f", report.activePlayerMinutes() / 60.0)
+        )));
+
+        boolean spendActive = activeTab == 2;
+        ItemStack spendBtn = items.fromLang(Material.BLAZE_POWDER, locale,
+                spendActive ? "gui.economy.tab-spend-active" : "gui.economy.tab-spend", Map.of());
+        if (spendActive) {
+            spendBtn.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
+        }
+        gui.button(6, spendBtn, click -> {
+            if (!spendActive) {
+                SoundPalette.CLICK.play(platform, plugin, click.player());
+                openEconomy(click.player(), 2, false);
+            }
+        });
+
+        if (entries.isEmpty()) {
+            gui.staticItem(22, items.fromLang(Material.BARRIER, locale, "gui.economy.empty", Map.of()));
+        } else {
+            List<ItemStack> cards = new ArrayList<>(entries.size());
+            for (int i = 0; i < entries.size(); i++) {
+                EconEntry entry = entries.get(i);
+                Material mat = i == 0 ? Material.NETHER_STAR
+                        : (activeTab == 2 ? Material.BLAZE_POWDER : Material.SUNFLOWER);
+                cards.add(items.fromLang(mat, locale, "gui.economy.item", Map.ofEntries(
+                        Map.entry("rank", String.valueOf(i + 1)),
+                        Map.entry("name", entry.displayName()),
+                        Map.entry("key", entry.sourceKey()),
+                        Map.entry("server", ReportService.serverOf(entry.sourceFullName())),
+                        Map.entry("amount", String.valueOf(entry.totalAmount())),
+                        Map.entry("tx", String.valueOf(entry.txCount())),
+                        Map.entry("unique", String.valueOf(entry.uniqueUsers())),
+                        Map.entry("avg", String.format(Locale.ROOT, "%.1f", entry.avgPerTx())),
+                        Map.entry("max", String.valueOf(entry.maxTx())),
+                        Map.entry("pct", InsightRules.formatPct(entry.sharePct()))
+                )));
+            }
+            gui.page(page);
+            gui.paginated(cards, grid.contentSlots(), click -> {
+                // Read-only analytics card
+            });
+        }
+
+        addFilterButton(gui, locale, 6, filter, p -> openEconomy(p, activeTab, false));
+        nav.navBar(gui, player, view, 6, totalPages, () -> helpDialog.open(player));
+        return gui.build();
+    }
+
+    private GuiService.PlatformGui buildSegments(Player player, MenuView view, MenuNavigator nav) {
+        String locale = platform.languages().resolveLocale(player);
+        Filter filter = reports.getFilter(player.getUniqueId());
+        SegmentDimension activeDim = view.get("dim", SegmentDimension.class, SegmentDimension.PLATFORM);
+        SegmentReport report = view.get("report", SegmentReport.class, null);
+        List<SegmentEntry> entries = report != null ? report.entries() : List.of();
+
+        String dimLabel = platform.languages().plain(plugin, locale, activeDim.langKey(), Map.of());
+        GuiService.PlatformGui.Builder gui = platform.guis().gui(plugin, SEGMENTS)
+                .title(text(locale, "gui.segments.title", Map.of(
+                        "dim", dimLabel,
+                        "range", filter.rangeDays() + "d"
+                )))
+                .size(36)
+                .cancelBottomClicks(true);
+
+        int[] tabSlots = {1, 2, 3, 5, 6};
+        Material[] tabMats = {
+                Material.BEDROCK, Material.EMERALD, Material.PLAYER_HEAD, Material.AMETHYST_SHARD, Material.CLOCK
+        };
+        SegmentDimension[] dims = SegmentDimension.values();
+        for (int i = 0; i < dims.length; i++) {
+            SegmentDimension d = dims[i];
+            boolean selected = d == activeDim;
+            String dName = platform.languages().plain(plugin, locale, d.langKey(), Map.of());
+            ItemStack tabItem = items.fromLang(tabMats[i], locale,
+                    selected ? "gui.segments.tab-active" : "gui.segments.tab",
+                    Map.of("dim", dName));
+            if (selected) {
+                tabItem.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
+            }
+            gui.button(tabSlots[i], tabItem, click -> {
+                if (!selected) {
+                    SoundPalette.CLICK.play(platform, plugin, click.player());
+                    openSegments(click.player(), d, false);
+                }
+            });
+        }
+
+        String insightText = report != null
+                ? resolveInsightPlain(locale, report.insight())
+                : platform.languages().plain(plugin, locale, "report.na", Map.of());
+        gui.staticItem(4, items.fromLang(Material.KNOWLEDGE_BOOK, locale, "gui.segments.insight", Map.of(
+                "insight", insightText,
+                "range", filter.rangeDays() + "d"
+        )));
+
+        if (entries.isEmpty()) {
+            gui.staticItem(22, items.fromLang(Material.BARRIER, locale, "gui.segments.empty", Map.of()));
+        } else {
+            int[] cardSlots = switch (entries.size()) {
+                case 2 -> new int[]{20, 24};
+                case 3 -> new int[]{20, 22, 24};
+                default -> new int[]{19, 21, 23, 25};
+            };
+            for (int i = 0; i < Math.min(entries.size(), cardSlots.length); i++) {
+                SegmentEntry e = entries.get(i);
+                String bucketName = platform.languages().plain(plugin, locale, activeDim.bucketLangKey(e.bucket()), Map.of());
+                Material cardMat = e.bucket() == 0 ? Material.PAPER : (e.bucket() == 1 ? Material.LIME_DYE : Material.NETHER_STAR);
+                gui.staticItem(cardSlots[i], items.fromLang(cardMat, locale, "gui.segments.card", Map.ofEntries(
+                        Map.entry("bucket", bucketName),
+                        Map.entry("active", String.valueOf(e.activeUsers())),
+                        Map.entry("new_users", String.valueOf(e.newUsers())),
+                        Map.entry("sessions", String.valueOf(e.sessions())),
+                        Map.entry("avg_mins", String.format(Locale.ROOT, "%.1f", e.avgSessionMinutes())),
+                        Map.entry("early_pct", InsightRules.formatPct(e.earlyQuitPct())),
+                        Map.entry("d1", InsightRules.formatPct(e.d1Pct())),
+                        Map.entry("d7", InsightRules.formatPct(e.d7Pct())),
+                        Map.entry("payers", String.valueOf(e.payers())),
+                        Map.entry("payer_pct", InsightRules.formatPct(e.payerConversionPct()))
+                )));
+            }
+        }
+
+        addFilterButton(gui, locale, 4, filter, p -> openSegments(p, activeDim, false));
+        nav.navBar(gui, player, view, 4, 1, () -> helpDialog.open(player));
         return gui.build();
     }
 

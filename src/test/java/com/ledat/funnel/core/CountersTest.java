@@ -66,4 +66,20 @@ class CountersTest {
         Snapshot reDrained = counters.drain();
         assertEquals(11, reDrained.features().size());
     }
+
+    @Test
+    void enforcesEconSourceCapWhilePreservingActiveMinutesKey() {
+        Counters counters = new Counters(100, 10, 5, 8);
+        counters.recordEcon("srv", 100, "srv:" + EconAttribution.ACTIVE_MINUTES_KEY, 4, 0, 0, 1, 60, 0);
+        for (int i = 0; i < 12; i++) {
+            counters.recordEcon("srv", 100, "srv:src_" + i, 0, 0, 1, 1, 100, 100);
+        }
+        Snapshot snap = counters.drain();
+        assertEquals(9, snap.econs().size()); // 8 sources + __active_mins
+        assertEquals(4L, counters.droppedOnOverflow());
+
+        counters.mergeBack(snap);
+        Snapshot reDrained = counters.drain();
+        assertEquals(9, reDrained.econs().size());
+    }
 }

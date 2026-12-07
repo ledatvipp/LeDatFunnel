@@ -3,14 +3,17 @@ version: '${version}'
 main: com.ledat.funnel.LeDatFunnelPlugin
 api-version: '1.21'
 depend: [LeDatPlatform]
-softdepend: [TurtleTutorial, TuTienCore, LeDatRNG, BM-Onboarding, MAT-Tutorial, AuthMe, FancyNpcs, LeDatStages, LeDatDungeon206, LeDatQuests, LeDatBattlePass, ExcellentCrates, LeDatExcellentCrates, SuperiorSkyblock2, BoxmineCore]
+softdepend: [LuckPerms, WorldGuard, Essentials, LeDatClone-Backend, TurtleClone, PlayerPoints, zMenu, DeluxeMenus, TurtleTutorial, TuTienCore, LeDatRNG, BM-Onboarding, MAT-Tutorial, AuthMe, FancyNpcs, LeDatStages, LeDatDungeon206, BF-Dungeon, LeDatQuests, LeDatBattlePass, ExcellentCrates, LeDatExcellentCrates, SuperiorSkyblock2, LeDatIslandSSB, LeDatIsland, BoxmineCore, ShopGUIPlus, LeDatShop, AxTrade, AxAuctions, TurtleGiftCode, LeDatKits, LeDatTopup, LeDatSignLobby, LeDatChuyenXuLobby, LeDatChuyenXuBackend, LeDatAxKoth, LeDatSuperAFK, LeDatVote-Lobby, LeDatVote-Backend, LeDatStore, LeDatBlackMarket, LeDatOrder, LeDatAuctions, LeDatPickaxe, LeDatTheForge, DuelsRoom, BF-Core, BF-DevilFruit, BF-RaidAltar, VyLonGen, LeDatKoth, LeDatCrates, LeDatDuels, TurtleBattlePass, TurtlePass, TurtleMilestone, BM-MocNap, AxAFKZone, LeDatPractice, LeDatTrainingBot, GenTutorial, GenCore, GenLevel, GenShop]
+libraries:
+  - com.mysql:mysql-connector-j:9.1.0
+  - com.zaxxer:HikariCP:5.1.0
 folia-supported: false
-description: Lightweight Roblox-style funnel, churn diagnostics, and server heatmap analytics.
+description: Lightweight Roblox-style funnel, cohort segmentation, churn diagnostics, PlayerPoints velocity, and server heatmap analytics.
 
 commands:
   funnel:
     description: LeDatFunnel analytics dashboard and admin commands
-    usage: /funnel [stats|churn|features|heatmap|hooks|step|grafana|debug|reload]
+    usage: /funnel [stats|churn|features|economy|segments|heatmap|hooks|step|grafana|debug|reload]
     permission: ledatfunnel.view
 
 permissions:

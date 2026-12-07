@@ -10,7 +10,8 @@ public enum QuitReasonCode {
     QUIT_AFTER_PVP_DEATH(3, "reason.quit-after-pvp-death"),
     QUIT_AFTER_PVE_DEATH(4, "reason.quit-after-pve-death"),
     ZERO_PROGRESS_IDLE(5, "reason.zero-progress-idle"),
-    STUCK_IN_FUNNEL(6, "reason.stuck-in-funnel");
+    STUCK_IN_FUNNEL(6, "reason.stuck-in-funnel"),
+    QUIT_AFTER_TUTORIAL_COMPLETE(7, "reason.quit-after-tutorial-complete");
 
     private final int id;
     private final String langKey;

@@ -12,8 +12,11 @@ command:
     - '<dark_gray> ○ <white>/funnel stats <funnel> [7d|30d|90d] <dark_gray>- <#BFC7D5>View funnel steps'
     - '<dark_gray> ○ <white>/funnel churn [7d|30d|90d] [new|returning|all] <dark_gray>- <#BFC7D5>View quit reasons & first 5m'
     - '<dark_gray> ○ <white>/funnel features [7d|30d|90d] [adoption|friction] <dark_gray>- <#BFC7D5>View feature adoption & friction'
+    - '<dark_gray> ○ <white>/funnel economy [7d|30d|90d] [all|free|paid|spend] <dark_gray>- <#BFC7D5>View PlayerPoints flow & velocity'
+    - '<dark_gray> ○ <white>/funnel segments [7d|30d|90d] [platform|monetization|acquisition|discord|checkin] <dark_gray>- <#BFC7D5>Compare Roblox-style cohorts'
     - '<dark_gray> ○ <white>/funnel heatmap <world> [quit_newbie|quit|death|presence] [7d|14d] <dark_gray>- <#BFC7D5>Top hotspots'
     - '<dark_gray> ○ <white>/funnel hooks <dark_gray>- <#BFC7D5>View active plugin auto-hooks'
+    - '<dark_gray> ○ <white>/funnel pdc <info|reset|migrate> [player] <dark_gray>- <#BFC7D5>Inspect or migrate PDC v5'
     - '<dark_gray> ○ <white>/funnel debug <dark_gray>- <#BFC7D5>View RAM buffer & flush status'
     - '<dark_gray> ○ <white>/funnel reload <dark_gray>- <#BFC7D5>Reload configuration'
   step:
@@ -38,9 +41,9 @@ stats:
   invalid-range: '<#FF5A6E>Range must be <white>7d</white>, <white>30d</white> or <white>90d</white>.'
   header: '<#A8D8EA>Funnel {funnel} <dark_gray>({range})'
   summary: '<dark_gray> ○ <white>Started: <yellow>{started}</yellow> · Completion: <#55D68A>{completion}%</#55D68A> · Bottleneck: <#FF5A6E>{bottleneck}'
-  step-line-good: '<dark_gray> ○ <white>Step {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#55D68A>{from_prev}%</#55D68A>, lost {lost}, quit {quit_here}, avg <#5899EE>{avg_time}</#5899EE>)'
-  step-line-warn: '<dark_gray> ○ <white>Step {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FFA94D>{from_prev}%</#FFA94D>, lost {lost}, quit {quit_here}, avg <#5899EE>{avg_time}</#5899EE>)'
-  step-line-bad: '<dark_gray> ○ <white>Step {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FF5A6E>{from_prev}%</#FF5A6E>, lost {lost}, quit {quit_here}, avg <#5899EE>{avg_time}</#5899EE>)'
+  step-line-good: '<dark_gray> ○ <white>Step {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#55D68A>{from_prev}%</#55D68A>, lost {lost}, quit {quit_here}, avg <#5899EE>{avg_time}</#5899EE>, fast {fast_pct}%)'
+  step-line-warn: '<dark_gray> ○ <white>Step {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FFA94D>{from_prev}%</#FFA94D>, lost {lost}, quit {quit_here}, avg <#5899EE>{avg_time}</#5899EE>, slow {slow_pct}%)'
+  step-line-bad: '<dark_gray> ○ <white>Step {step} <dark_gray>· <white>{name}: <yellow>{reached}</yellow> <dark_gray>(<#FF5A6E>{from_prev}%</#FF5A6E>, lost {lost}, quit {quit_here}, avg <#5899EE>{avg_time}</#5899EE>, slow {slow_pct}%)'
   no-data: '<#BFC7D5>No funnel data recorded in this range.'
   no-bottleneck: 'None'
 
@@ -48,7 +51,7 @@ churn:
   invalid-segment: '<#FF5A6E>Segment must be <white>all</white>, <white>new</white> or <white>returning</white>.'
   header: '<#A8D8EA>Quit Diagnostics <dark_gray>({range} · {segment})'
   overview: '<dark_gray> ○ <white>Total quits: <yellow>{total}</yellow> · Early quit under 5m: <#FFA94D>{early_pct}%</#FFA94D> · Insight: <#BFC7D5>{insight}'
-  cohort: '<dark_gray> ○ <white>New players: <yellow>{new_players}</yellow> · D1: <#55D68A>{d1}%</#55D68A> · D3: <#55D68A>{d3}%</#55D68A> · D7: <#55D68A>{d7}%</#55D68A>'
+  cohort: '<dark_gray> ○ <white>New players: <yellow>{new_players}</yellow> · D1: <#55D68A>{d1}%</#55D68A> · D3: <#55D68A>{d3}%</#55D68A> · D7: <#55D68A>{d7}%</#55D68A> · D14: <#5899EE>{d14}%</#5899EE> · D30: <#5899EE>{d30}%</#5899EE>'
   first-five: '<dark_gray> ○ <white>First 5m: <dark_gray>Left spawn <yellow>{moved}%</yellow> · Engaged <yellow>{engaged}%</yellow> · Cmd/Menu <yellow>{cmd_gui}%</yellow> · Early death <#FF5A6E>{death}%</#FF5A6E>'
   reason-line: '<dark_gray> ○ <white>{reason}: <yellow>{count}</yellow> <dark_gray>({pct}%)'
   no-data: '<#BFC7D5>No quit data recorded in this range.'
@@ -68,7 +71,7 @@ debug:
   lines:
     - '<#A8D8EA>LeDatFunnel Status'
     - '<dark_gray> ○ <white>Server ID: <yellow>{server_id}</yellow> · Active sessions: <yellow>{sessions}</yellow> · Auto-hooks: <#55D68A>{active_hooks}</#55D68A>'
-    - '<dark_gray> ○ <white>RAM buffer: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat · <yellow>{feature_keys}</yellow> feature'
+    - '<dark_gray> ○ <white>RAM buffer: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat · <yellow>{feature_keys}</yellow> feature · <yellow>{econ_keys}</yellow> econ · <yellow>{segment_keys}</yellow> segment'
     - '<dark_gray> ○ <white>Last flush: <#5899EE>{last_flush}</#5899EE> ({last_duration}ms) · Dict entries: <yellow>{dict_size}</yellow>'
     - '<dark_gray> ○ <white>Consecutive failures: <#FFA94D>{failures}</#FFA94D> · Dropped on overflow: <#FF5A6E>{dropped}</#FF5A6E>'
     - '<dark_gray> ○ <white>Last DB error: <#BFC7D5>{last_error}'
@@ -78,6 +81,23 @@ features:
   header: '<#A8D8EA>{kind} <dark_gray>({range} · {server})'
   line: '<dark_gray> ○ <white>#{rank} {name}: <yellow>{unique}</yellow> users · <yellow>{uses}</yellow> uses <dark_gray>({pct}%)'
   no-data: '<#BFC7D5>No feature adoption or friction data recorded in this range.'
+
+economy:
+  invalid-flow: '<#FF5A6E>Flow must be <white>all</white>, <white>free</white>, <white>paid</white> or <white>spend</white>.'
+  no-data: '<#BFC7D5>No PlayerPoints economy data recorded in this range.'
+  header: '<#A8D8EA>PlayerPoints Economy <dark_gray>({range} · {server})'
+  velocity: '<dark_gray> ○ <white>Velocity (<yellow>{hours}h</yellow>): <dark_gray>Free <#55D68A>{free_rate} PP/h</#55D68A> · Paid <#5899EE>{paid_rate} PP/h</#5899EE> · Spend <#FFA94D>{spend_rate} PP/h</#FFA94D> · Sink <#FF5A6E>{sink_pct}%</#FF5A6E>'
+  totals: '<dark_gray> ○ <white>Total Volume: <dark_gray>Free <yellow>{free}</yellow> · Paid <yellow>{paid}</yellow> · Spend <yellow>{spend}</yellow> · P2P <yellow>{p2p}</yellow>'
+  section-free: '<#55D68A>Top Free PlayerPoints Earn Sources:'
+  section-paid: '<#5899EE>Top Paid PlayerPoints Topup Sources:'
+  section-spend: '<#FFA94D>Top PlayerPoints Sinks:'
+  line: '<dark_gray> ○ <white>#{rank} {name}: <yellow>{amount} PP</yellow> <dark_gray>({tx} tx, {unique} users, {pct}%)'
+
+segments:
+  invalid-dim: '<#FF5A6E>Dimension must be <white>platform</white>, <white>monetization</white>, <white>acquisition</white>, <white>discord</white> or <white>checkin</white>.'
+  no-data: '<#BFC7D5>No cohort segment data recorded in this range.'
+  header: '<#A8D8EA>Segment {dim} <dark_gray>({range} · {server}) <dark_gray>- <#FFA94D>{insight}'
+  line: '<dark_gray> ○ <white>{bucket}: <yellow>{active}</yellow> users · avg <yellow>{avg_mins}m</yellow> · <5m <#FFA94D>{early_pct}%</#FFA94D> · D1 <#55D68A>{d1}%</#55D68A> · D7 <#5899EE>{d7}%</#5899EE> · Paid <#55D68A>{payer_pct}%</#55D68A>'
 
 feature:
   kind:
@@ -101,6 +121,17 @@ report:
   failed: '<#FF5A6E>Failed to load report. <#BFC7D5>Check database connectivity.'
   na: 'N/A'
 
+pdc:
+  invalid-action: '<#FF5A6E>Action must be <white>info</white>, <white>reset</white> or <white>migrate</white>.'
+  empty: '<#FFA94D>No Funnel PDC data stored yet for <#57C7FF>{player}'
+  reset-success: '<#55D68A>Reset and reinitialized PDC v5 for <#57C7FF>{player}'
+  migrated: '<#55D68A>Flushed/migrated PDC v{version} for <yellow>{count}</yellow> online players.'
+  info:
+    - '<#A8D8EA>Funnel PDC v{version} · <#57C7FF>{player} <dark_gray>({bytes}B · {state})'
+    - '<dark_gray> ○ <white>Cohort FirstDay: <yellow>{first_day}</yellow> · RetMask: <#5899EE>{ret_mask}</#5899EE> · Sessions: <yellow>{sessions}</yellow> · Playtime: <yellow>{playtime}m</yellow> · Streak: <#55D68A>{streak}d</#55D68A>'
+    - '<dark_gray> ○ <white>Profile & Tags: <#BFC7D5>{flags}'
+    - '<dark_gray> ○ <white>Onboarding Funnels: <#BFC7D5>{funnels}'
+
 insight:
   funnel-bottleneck: 'Step {step} "{name}" drops {rate}% of players'
   early-quit-spike: '{rate}% of new players quit within 5m (top cause: {reason})'
@@ -108,6 +139,11 @@ insight:
   spawn-confusion: '{rate}% of new players never leave Spawn in the first 5 minutes'
   newbie-pvp-churn: '{rate}% of new players quit right after a PvP death'
   slow-step: 'Step {step} "{name}" averages {time}, unusually slow'
+  step-slow-distribution: 'Step {step} "{name}" has {rate}% of players taking over 5 minutes'
+  segment-bedrock-gap: 'Bedrock early quits ({bedrock_pct}%) significantly exceed Java ({java_pct}%)'
+  segment-discord-lift: 'Discord-linked players hit {linked_d1}% D1 retention vs {unlinked_d1}% unlinked'
+  segment-referral-lift: 'Referred players reach {ref_d1}% D1 retention vs {org_d1}% organic'
+  segment-checkin-lift: 'Streak 7+ players retain {streak_d1}% D1 vs {none_d1}% without check-in'
   healthy: 'No major drop-off bottlenecks detected'
   not-enough-data: 'Not enough samples yet (minimum {min_sample} required)'
 
@@ -119,6 +155,7 @@ reason:
   quit-after-pve-death: 'Quit after PvE death'
   zero-progress-idle: 'Idle at Spawn with zero interaction'
   stuck-in-funnel: 'Quit mid-funnel'
+  quit-after-tutorial-complete: 'Quit right after completing Tutorial'
 
 bucket:
   under-1m: 'Under 1 minute'
@@ -138,6 +175,30 @@ segment:
   all: 'All'
   new: 'New Players'
   returning: 'Returning'
+  dim:
+    platform: 'Platform (Java / Bedrock)'
+    monetization: 'Monetization (Free / Payer)'
+    acquisition: 'Acquisition (Referral)'
+    discord: 'Discord Link'
+    checkin: 'Check-In Streak'
+  bucket:
+    platform:
+      '0': 'Java Edition'
+      '1': 'Bedrock (PE/Geyser)'
+    monetization:
+      '0': 'Free Players'
+      '1': 'Payers'
+      '2': 'Repeat Payers'
+    acquisition:
+      '0': 'Organic'
+      '1': 'Referred'
+    discord:
+      '0': 'Unlinked'
+      '1': 'Discord Linked'
+    checkin:
+      '0': 'No Check-In'
+      '1': 'Streak 1 - 6d'
+      '2': 'Streak 7+d'
 
 gui:
   nav:
@@ -211,6 +272,22 @@ gui:
         - '<dark_gray> ○ <white>Active auto-hooks: <#55D68A>{hooks}</#55D68A>'
         - ' '
         - '<#A8D8EA>Click <white>to inspect adoption & errors'
+    economy:
+      name: '<#FFA94D>PlayerPoints Economy'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Tracked sources & sinks: <yellow>{sources}'
+        - '<dark_gray> ○ <white>Filter: <yellow>{range} <dark_gray>· <yellow>{server}'
+        - ' '
+        - '<#A8D8EA>Click <white>to inspect PP earn/spend velocity'
+    segments:
+      name: '<#55D68A>Cohort Segments'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>5 dimensions: <#BFC7D5>Platform, Payer, Referral, Discord, Streak'
+        - '<dark_gray> ○ <white>Filter: <yellow>{range} <dark_gray>· <yellow>{server}'
+        - ' '
+        - '<#A8D8EA>Click <white>to compare retention & session length'
     heatmap:
       name: '<aqua>Server Heatmap'
       lore:
@@ -269,6 +346,7 @@ gui:
         - '<dark_gray> ○ <white>Lost here: <yellow>{lost}</yellow> <dark_gray>(drop <#FF5A6E>{drop}%</#FF5A6E>)'
         - '<dark_gray> ○ <white>Quit at this step: <yellow>{quit_here}</yellow> times'
         - '<dark_gray> ○ <white>Avg time to step: <#5899EE>{avg_time}'
+        - '<dark_gray> ○ <white>Speed split: <#55D68A>{fast_pct}% <1m</#55D68A> · <yellow>{med_pct}% 1-5m</yellow> · <#FF5A6E>{slow_pct}% >5m</#FF5A6E>'
         - ' '
         - '<#BFC7D5>Cohort window <white>{range}'
       bottleneck-line: '<#FF5A6E>Biggest bottleneck in this funnel'
@@ -305,6 +383,8 @@ gui:
         - '<dark_gray> ○ <white>D1 returned: <#55D68A>{d1}%</#55D68A> <dark_gray>(cohort {d1_cohort})'
         - '<dark_gray> ○ <white>D3 returned: <#55D68A>{d3}%</#55D68A> <dark_gray>(cohort {d3_cohort})'
         - '<dark_gray> ○ <white>D7 returned: <#55D68A>{d7}%</#55D68A> <dark_gray>(cohort {d7_cohort})'
+        - '<dark_gray> ○ <white>D14 returned: <#5899EE>{d14}%</#5899EE> <dark_gray>(cohort {d14_cohort})'
+        - '<dark_gray> ○ <white>D30 returned: <#5899EE>{d30}%</#5899EE> <dark_gray>(cohort {d30_cohort})'
     rp-kick:
       name: '<aqua>Technical Join Issues'
       lore:
@@ -422,6 +502,100 @@ gui:
       lore:
         - ' '
         - '<#BFC7D5>No features or friction signals recorded yet.'
+  economy:
+    title: 'PlayerPoints <dark_gray>›</dark_gray> {tab} <dark_gray>({page}/{pages})'
+    tab-name-free: 'Free Earn'
+    tab-name-paid: 'Paid Topup'
+    tab-name-spend: 'Spend Sinks'
+    tab-free:
+      name: '<#55D68A>Free Earn Sources'
+      lore:
+        - ' '
+        - '<#A8D8EA>Click <white>to view where players earn free PP'
+    tab-free-active:
+      name: '<#55D68A>Free Earn Sources'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Status: <#55D68A>Active'
+    tab-paid:
+      name: '<#5899EE>Paid Topup Sources'
+      lore:
+        - ' '
+        - '<#A8D8EA>Click <white>to view paid PlayerPoints inflows'
+    tab-paid-active:
+      name: '<#5899EE>Paid Topup Sources'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Status: <#5899EE>Active'
+    tab-spend:
+      name: '<#FFA94D>PlayerPoints Sinks'
+      lore:
+        - ' '
+        - '<#A8D8EA>Click <white>to inspect where PP is spent'
+    tab-spend-active:
+      name: '<#FF5A6E>PlayerPoints Sinks'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Status: <#FF5A6E>Active'
+    summary:
+      name: '<#FFA94D>PlayerPoints Velocity & Balance'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Active playtime: <yellow>{hours}h'
+        - '<dark_gray> ○ <white>Free earn rate: <#55D68A>{free_rate} PP/hr'
+        - '<dark_gray> ○ <white>Paid topup rate: <#5899EE>{paid_rate} PP/hr'
+        - '<dark_gray> ○ <white>Spend sink rate: <#FFA94D>{spend_rate} PP/hr'
+        - '<dark_gray> ○ <white>Sink Ratio: <#FF5A6E>{sink_pct}%'
+        - ' '
+        - '<dark_gray> ○ <white>Total Free: <yellow>{free_total}</yellow> · Paid: <yellow>{paid_total}'
+        - '<dark_gray> ○ <white>Total Spent: <yellow>{spend_total}</yellow> · P2P: <yellow>{p2p_total}'
+    item:
+      name: '<#FFA94D>#{rank} {name}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Server: <yellow>{server}</yellow> · Key: <#BFC7D5>{key}'
+        - '<dark_gray> ○ <white>Total PP: <yellow>{amount} PP</yellow> <dark_gray>({pct}%)'
+        - '<dark_gray> ○ <white>Transactions: <yellow>{tx}</yellow> · Daily users: <yellow>{unique}'
+        - '<dark_gray> ○ <white>Avg per tx: <yellow>{avg}</yellow> · Max tx: <yellow>{max} PP'
+        - ' '
+        - '<#BFC7D5>Aggregated daily from PlayerPoints + PDC v3'
+    empty:
+      name: '<#BFC7D5>No Economy Data'
+      lore:
+        - ' '
+        - '<#BFC7D5>No PlayerPoints flow recorded for this filter.'
+  segments:
+    title: 'Segments <dark_gray>›</dark_gray> {dim} <dark_gray>({range})'
+    tab:
+      name: '<aqua>{dim}'
+      lore:
+        - ' '
+        - '<#A8D8EA>Click <white>to compare along this dimension'
+    tab-active:
+      name: '<#55D68A>{dim}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Status: <#55D68A>Active'
+    insight:
+      name: '<aqua>Segment Diagnostics'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Finding: <#FFA94D>{insight}'
+        - '<dark_gray> ○ <white>Window: <yellow>{range}'
+    card:
+      name: '<#55D68A>{bucket}'
+      lore:
+        - ' '
+        - '<dark_gray> ○ <white>Active users: <yellow>{active}</yellow> <dark_gray>(New: {new_users})'
+        - '<dark_gray> ○ <white>Sessions: <yellow>{sessions}</yellow> · Avg: <yellow>{avg_mins}m/session'
+        - '<dark_gray> ○ <white>Early quits (<5m): <#FFA94D>{early_pct}%'
+        - '<dark_gray> ○ <white>Retention D1: <#55D68A>{d1}%</#55D68A> · D7: <#5899EE>{d7}%</#5899EE>'
+        - '<dark_gray> ○ <white>Payer conversion: <#55D68A>{payer_pct}%</#55D68A> <dark_gray>({payers} payers)'
+    empty:
+      name: '<#BFC7D5>No Segment Data'
+      lore:
+        - ' '
+        - '<#BFC7D5>Not enough sessions recorded for this filter yet.'
 
 dialog:
   filter:
@@ -442,7 +616,9 @@ dialog:
       - '<dark_gray> ○ <white>Bottleneck: <#BFC7D5>Step losing the most players (meeting min-sample threshold).'
       - '<dark_gray> ○ <white>First 5m: <#BFC7D5>Tracks if new players leave Spawn, interact, use commands, or die early.'
       - '<dark_gray> ○ <white>D1 / D3 / D7: <#BFC7D5>% of new players returning after 1, 3, or 7 days (mature cohorts only).'
+      - '<dark_gray> ○ <white>D14 / D30 & Segments: <#BFC7D5>Compares retention and playtime across Java/Bedrock, Free/Payer, Referral, Discord, and Streak.'
       - '<dark_gray> ○ <white>Heatmap: <#BFC7D5>Aggregates quits, deaths, and presence into grid cells to spot trouble zones.'
+      - '<dark_gray> ○ <white>PlayerPoints Velocity: <#BFC7D5>Measures free earn, paid topup, and spend PP per active player-hour (fake/clone excluded).'
 
 bedrock:
   hub-title: 'LeDatFunnel Analytics'
@@ -450,6 +626,8 @@ bedrock:
   btn-funnels: 'Funnels ({count})'
   btn-churn: 'Quit Reasons & 5m ({total})'
   btn-features: 'Features & Friction ({count})'
+  btn-economy: 'PlayerPoints Economy ({count})'
+  btn-segments: 'Cohort Segments'
   btn-heatmap: 'Heatmap ({worlds})'
   btn-filter: 'Change Filter'
   btn-help: 'Metrics Guide'
@@ -461,7 +639,7 @@ bedrock:
   detail-content: 'Started: {started} | Completion: {completion}% | Bottleneck: {bottleneck}'
   detail-step-line: 'Step {step} · {name}: {reached} ({from_prev}%, quit {quit_here})'
   churn-title: 'Quit Diagnostics ({range})'
-  churn-content: 'Segment: {segment} | Total quits: {total} (under 5m: {early_pct}%)\nNew: {new_players} | D1: {d1}% | D3: {d3}% | D7: {d7}%\nFirst 5m: Moved {moved}% | Engaged {engaged}% | Cmd/Menu {cmd_gui}% | Death {death}%\nInsight: {insight}'
+  churn-content: 'Segment: {segment} | Total quits: {total} (under 5m: {early_pct}%)\nNew: {new_players} | D1: {d1}% | D3: {d3}% | D7: {d7}% | D14: {d14}% | D30: {d30}%\nFirst 5m: Moved {moved}% | Engaged {engaged}% | Cmd/Menu {cmd_gui}% | Death {death}%\nInsight: {insight}'
   churn-reason-line: ' - {reason}: {count} ({pct}%)'
   heatmap-title: 'Heatmap ({server})'
   heatmap-content: 'Select a world to inspect hotspots:'
@@ -472,3 +650,11 @@ bedrock:
   features-content: 'Category: {kind} | Total hits: {uses}'
   features-line: '#{rank} {name}: {unique} users · {uses} hits ({pct}%)'
   btn-features-toggle: 'Switch to {kind}'
+  economy-title: 'PlayerPoints · {tab} ({range})'
+  economy-content: 'Velocity ({hours}h): Free {free_rate} PP/h | Spend {spend_rate} PP/h | Sink: {sink_pct}%\nCategory {tab}:'
+  economy-line: '#{rank} {name}: {amount} PP ({unique} users, {pct}%)'
+  btn-economy-toggle: 'Next tab: {tab}'
+  segments-title: 'Segments · {dim} ({range})'
+  segments-content: 'Dimension: {dim}\nInsight: {insight}'
+  segments-line: '{bucket}: {active} users | avg {avg_mins}m | <5m {early_pct}% | D1 {d1}% | Paid {payer_pct}%'
+  btn-segments-toggle: 'Next dimension: {dim}'

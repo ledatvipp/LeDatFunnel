@@ -36,6 +36,8 @@ class QuitClassifierTest {
                 new QuitSnapshot(400, false, false, false, false, false, false, false, true)));
         assertEquals(QuitReasonCode.STUCK_IN_FUNNEL, QuitClassifier.classify(
                 new QuitSnapshot(400, false, false, false, false, true, false, false, true)));
+        assertEquals(QuitReasonCode.QUIT_AFTER_TUTORIAL_COMPLETE, QuitClassifier.classify(
+                new QuitSnapshot(400, false, false, false, false, true, true, true, false, true)));
         assertEquals(QuitReasonCode.NORMAL, QuitClassifier.classify(
                 new QuitSnapshot(400, false, false, false, false, true, true, true, false)));
     }

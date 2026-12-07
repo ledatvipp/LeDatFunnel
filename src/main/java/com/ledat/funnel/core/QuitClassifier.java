@@ -22,8 +22,23 @@ public final class QuitClassifier {
             boolean movedFromSpawn,
             boolean engaged,
             boolean usedMenuOrCmd,
-            boolean hasUnfinishedFunnel
+            boolean hasUnfinishedFunnel,
+            boolean completedTutorialRecently
     ) {
+        public QuitSnapshot(
+                long sessionSeconds,
+                boolean resourcePackFailed,
+                boolean kickedOrTimedOut,
+                boolean diedByPvpRecently,
+                boolean diedByPveRecently,
+                boolean movedFromSpawn,
+                boolean engaged,
+                boolean usedMenuOrCmd,
+                boolean hasUnfinishedFunnel
+        ) {
+            this(sessionSeconds, resourcePackFailed, kickedOrTimedOut, diedByPvpRecently, diedByPveRecently,
+                    movedFromSpawn, engaged, usedMenuOrCmd, hasUnfinishedFunnel, false);
+        }
     }
 
     public static DurationBucket bucketOf(long sessionSeconds) {
@@ -58,6 +73,9 @@ public final class QuitClassifier {
         }
         if (!snapshot.movedFromSpawn() && !snapshot.engaged() && !snapshot.usedMenuOrCmd()) {
             return QuitReasonCode.ZERO_PROGRESS_IDLE;
+        }
+        if (snapshot.completedTutorialRecently()) {
+            return QuitReasonCode.QUIT_AFTER_TUTORIAL_COMPLETE;
         }
         if (snapshot.hasUnfinishedFunnel()) {
             return QuitReasonCode.STUCK_IN_FUNNEL;

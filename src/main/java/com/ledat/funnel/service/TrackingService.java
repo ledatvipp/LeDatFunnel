@@ -1,11 +1,14 @@
 package com.ledat.funnel.service;
 
 import com.ledat.funnel.core.Counters;
+import com.ledat.funnel.core.EconAttribution;
 import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.core.FunnelConfig.CompiledConfig;
 import com.ledat.funnel.core.FunnelConfig.WorldHeatRule;
 import com.ledat.funnel.core.FunnelRules;
 import com.ledat.funnel.core.HeatmapMath;
+import com.ledat.funnel.core.MenuEconCatalog;
+import com.ledat.funnel.core.MenuEconCatalog.CatalogEntry;
 import com.ledat.funnel.core.PlayerPdcCodec;
 import com.ledat.funnel.core.PlayerPdcCodec.FunnelProgress;
 import com.ledat.funnel.core.PlayerPdcCodec.PdcState;
@@ -14,12 +17,14 @@ import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.hook.AuthMeLobbyHook;
 import com.ledat.funnel.hook.HookManager;
 import com.ledat.funnel.model.DurationBucket;
+import com.ledat.funnel.model.EconFlowKind;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.FunnelDef;
 import com.ledat.funnel.model.FunnelMode;
 import com.ledat.funnel.model.HeatLayer;
 import com.ledat.funnel.model.PlayerSegment;
 import com.ledat.funnel.model.QuitReasonCode;
+import com.ledat.funnel.model.SegmentDimension;
 import com.ledat.funnel.model.StepDef;
 import com.ledat.funnel.model.TriggerType;
 import org.bukkit.Bukkit;
@@ -31,15 +36,22 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 
+import java.io.File;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 
 /**
  * Main-thread analytics tracker managing online player state, PDC retention/funnel state,
@@ -48,9 +60,29 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class TrackingService {
 
     public static final long FIVE_MINUTES_SECONDS = 300L;
+    private static final long PDC_ROUTINE_FLUSH_SECONDS = 60L;
+
+    public record PdcInspectSnapshot(
+            String playerName,
+            int version,
+            int byteSize,
+            int firstDay,
+            int totalSessions,
+            int totalPlaytimeMins,
+            int lastSeenDay,
+            int playStreak,
+            int retentionMask,
+            int profileFlags,
+            int funnelCount,
+            List<String> funnelSummaries,
+            boolean dirty,
+            boolean corrupted
+    ) {
+    }
 
     public static final class SessionState {
         final UUID playerId;
+        final String playerNameLower;
         final long joinEpochSec;
         final String joinWorldName;
         final double joinX;
@@ -62,6 +94,24 @@ public final class TrackingService {
         int lastCheckedDay;
         int featureDay;
         long featureMask;
+        long econMask;
+        int segmentDayMask;
+        int profileFlags;
+        int totalSessions;
+        int totalPlaytimeMins;
+        int lastSeenDay;
+        int playStreak;
+        int pdcVersionRead;
+        long lastWrittenPdcCrc;
+        long lastPdcFlushEpochSec;
+        boolean activeMinuteCountedToday;
+        long lastActiveMinuteMarkEpochSec;
+        String lastContextTag;
+        long lastContextEpochSec;
+        String lastMenuType;
+        String lastMenuName;
+        String lastMenuItemDisplay;
+        long lastMenuClickMs;
 
         boolean movedFromSpawn;
         boolean engaged;
@@ -71,6 +121,7 @@ public final class TrackingService {
         boolean resourcePackFailed;
         long lastDeathEpochSec;
         boolean lastDeathByPvp;
+        long tutorialCompletedEpochSec;
 
         String activeFunnelFullName;
         int activeStep;
@@ -78,14 +129,19 @@ public final class TrackingService {
 
         final Map<String, FunnelProgress> onboardingFunnels = new LinkedHashMap<>();
         final Map<String, FunnelProgress> sessionFunnels = new LinkedHashMap<>();
+        final Map<String, String> sessionAttemptIds = new HashMap<>();
         final Set<String> firedPlaytimeSteps = new HashSet<>();
         boolean pdcDirty;
 
-        SessionState(UUID playerId, long joinEpochSec, String joinWorldName, double joinX, double joinZ,
+        SessionState(UUID playerId, String playerNameLower, long joinEpochSec, String joinWorldName, double joinX, double joinZ,
                      boolean newPlayer, boolean legacyVeteran, int firstDay, int retentionMask, int today,
-                     int featureDay, long featureMask) {
+                     int featureDay, long featureMask, long econMask, int segmentDayMask, int profileFlags,
+                     int totalSessions, int totalPlaytimeMins, int lastSeenDay, int playStreak,
+                     int pdcVersionRead, long lastWrittenPdcCrc) {
             this.playerId = playerId;
+            this.playerNameLower = playerNameLower;
             this.joinEpochSec = joinEpochSec;
+            this.lastActiveMinuteMarkEpochSec = joinEpochSec;
             this.joinWorldName = joinWorldName;
             this.joinX = joinX;
             this.joinZ = joinZ;
@@ -96,6 +152,15 @@ public final class TrackingService {
             this.lastCheckedDay = today;
             this.featureDay = featureDay;
             this.featureMask = featureMask;
+            this.econMask = econMask;
+            this.segmentDayMask = segmentDayMask;
+            this.profileFlags = profileFlags;
+            this.totalSessions = totalSessions;
+            this.totalPlaytimeMins = totalPlaytimeMins;
+            this.lastSeenDay = lastSeenDay;
+            this.playStreak = playStreak;
+            this.pdcVersionRead = pdcVersionRead;
+            this.lastWrittenPdcCrc = lastWrittenPdcCrc;
         }
     }
 
@@ -103,11 +168,17 @@ public final class TrackingService {
     private final NamespacedKey pdcKey;
     private final Counters counters;
     private final ConcurrentHashMap<UUID, SessionState> sessions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, UUID> nameToUuid = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, FunnelDef> dynamicFunnels = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> featureDisplayNames = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> econDisplayNames = new ConcurrentHashMap<>();
+    private final MenuEconCatalog menuCatalog = new MenuEconCatalog();
+    private final CopyOnWriteArrayList<BiConsumer<Player, String>> commandObservers = new CopyOnWriteArrayList<>();
     private final AtomicBoolean corruptionWarned = new AtomicBoolean(false);
     private volatile CompiledConfig config;
     private volatile HookManager hookManager;
+    private volatile Predicate<UUID> fakePlayerPredicate;
+    private volatile Predicate<Player> bedrockPredicate;
 
     public TrackingService(Plugin plugin, CompiledConfig initialConfig, Counters counters) {
         this.plugin = plugin;
@@ -125,10 +196,37 @@ public final class TrackingService {
         return hm != null ? hm.activeCount() : 0;
     }
 
+    public HookManager hookManager() {
+        return hookManager;
+    }
+
+    public MenuEconCatalog menuCatalog() {
+        return menuCatalog;
+    }
+
+    public void reloadMenuCatalog(File pluginsDir) {
+        menuCatalog.reloadFromPluginsDir(pluginsDir);
+    }
+
     public void updateConfig(CompiledConfig next) {
         this.config = next;
         this.counters.setMaxCellsPerWorldPerDay(next.maxCellsPerWorldPerDay());
         this.counters.setFeatureLimits(next.maxFeaturesPerDay(), next.maxUnknownCommandsPerDay());
+        this.counters.setEconLimit(next.maxEconSourcesPerDay());
+    }
+
+    public void setFakePlayerPredicate(Predicate<UUID> fakePlayerPredicate) {
+        this.fakePlayerPredicate = fakePlayerPredicate;
+    }
+
+    public void setBedrockPredicate(Predicate<Player> bedrockPredicate) {
+        this.bedrockPredicate = bedrockPredicate;
+    }
+
+    public void registerCommandObserver(BiConsumer<Player, String> observer) {
+        if (observer != null) {
+            commandObservers.add(observer);
+        }
     }
 
     public CompiledConfig config() {
@@ -171,6 +269,10 @@ public final class TrackingService {
         if (player == null) {
             return true;
         }
+        Predicate<UUID> fakeCheck = this.fakePlayerPredicate;
+        if (fakeCheck != null && fakeCheck.test(player.getUniqueId())) {
+            return true;
+        }
         CompiledConfig cfg = config;
         if (player.hasPermission(cfg.excludePermission())) {
             return true;
@@ -195,9 +297,23 @@ public final class TrackingService {
 
         boolean isNewPlayer = false;
         boolean isLegacyVeteran = false;
-        boolean dirty = false;
+        boolean dirty = raw == null || raw.length == 0
+                || decoded.corrupted()
+                || (decoded.sourceVersion() > 0 && decoded.sourceVersion() < PlayerPdcCodec.VERSION);
         int firstDay = pdc.firstDay();
         int retentionMask = pdc.retentionMask();
+
+        int profileFlags = pdc.profileFlags();
+        Predicate<Player> bedrockCheck = this.bedrockPredicate;
+        if (bedrockCheck != null) {
+            int nextPlatformFlags = bedrockCheck.test(player)
+                    ? (profileFlags | PlayerPdcCodec.BIT_BEDROCK)
+                    : (profileFlags & ~PlayerPdcCodec.BIT_BEDROCK);
+            if (nextPlatformFlags != profileFlags) {
+                profileFlags = nextPlatformFlags;
+                dirty = true;
+            }
+        }
 
         if (raw == null || raw.length == 0 || (firstDay == 0 && !decoded.corrupted())) {
             if (!player.hasPlayedBefore() && !adoptedOnReload) {
@@ -215,21 +331,55 @@ public final class TrackingService {
         } else if (firstDay == PlayerPdcCodec.LEGACY_VETERAN_DAY) {
             isLegacyVeteran = true;
         } else if (firstDay > 0) {
-            int updatedMask = applyRetentionMarks(cfg.serverId(), firstDay, retentionMask, today);
+            int updatedMask = applyRetentionMarks(cfg, firstDay, retentionMask, today, profileFlags);
             if (updatedMask != retentionMask) {
                 retentionMask = updatedMask;
                 dirty = true;
             }
         }
 
-        Location loc = player.getLocation();
-        int fDay = pdc.featureDay() == today ? today : today;
-        long fMask = pdc.featureDay() == today ? pdc.featureMask() : 0L;
-        if (pdc.featureDay() != 0 && pdc.featureDay() != today) {
+        // Cross-session streak & 7-day resurrection detection
+        int prevSeenDay = pdc.lastSeenDay();
+        int totalSessions = Math.min(65535, pdc.totalSessions() + 1);
+        int totalPlaytimeMins = Math.max(0, pdc.totalPlaytimeMins());
+        int playStreak = Math.max(1, pdc.playStreak());
+        boolean resurrected7d = false;
+        boolean hitStreak3 = false;
+        boolean hitStreak7 = false;
+        if (prevSeenDay <= 0) {
+            playStreak = 1;
+        } else if (today > prevSeenDay) {
+            int gap = today - prevSeenDay;
+            if (gap == 1) {
+                playStreak = Math.min(255, Math.max(1, pdc.playStreak()) + 1);
+                hitStreak3 = playStreak == 3;
+                hitStreak7 = playStreak == 7;
+            } else {
+                playStreak = 1;
+                if (gap >= 7 && (profileFlags & PlayerPdcCodec.BIT_RESURRECTED) == 0) {
+                    profileFlags |= PlayerPdcCodec.BIT_RESURRECTED;
+                    resurrected7d = true;
+                }
+            }
+        }
+        if (totalSessions != pdc.totalSessions() || prevSeenDay != today) {
             dirty = true;
         }
+
+        Location loc = player.getLocation();
+        int fDay = today;
+        boolean sameFeatureDay = pdc.featureDay() == today;
+        long fMask = sameFeatureDay ? pdc.featureMask() : 0L;
+        long eMask = sameFeatureDay ? pdc.econMask() : 0L;
+        int segDayMask = sameFeatureDay ? pdc.segmentDayMask() : 0;
+        if (pdc.featureDay() != 0 && !sameFeatureDay) {
+            dirty = true;
+        }
+        long loadedCrc = decoded.sourceVersion() == PlayerPdcCodec.VERSION ? PlayerPdcCodec.crc32(raw) : 0L;
+        String lowerName = player.getName().toLowerCase(Locale.ROOT);
         SessionState session = new SessionState(
                 player.getUniqueId(),
+                lowerName,
                 now,
                 loc.getWorld().getName(),
                 loc.getX(),
@@ -240,18 +390,41 @@ public final class TrackingService {
                 retentionMask,
                 today,
                 fDay,
-                fMask
+                fMask,
+                eMask,
+                segDayMask,
+                profileFlags,
+                totalSessions,
+                totalPlaytimeMins,
+                today,
+                playStreak,
+                decoded.sourceVersion(),
+                loadedCrc
         );
         session.onboardingFunnels.putAll(pdc.funnels());
+        session.tutorialCompletedEpochSec = pdc.tutorialDoneEpoch();
         session.pdcDirty = dirty;
-        if (!isNewPlayer) {
+        if (!isNewPlayer || (profileFlags & PlayerPdcCodec.BIT_M5_COMMITTED) != 0) {
             session.m5Committed = true;
         }
         refreshActiveUnfinishedFunnel(session, cfg);
         sessions.put(player.getUniqueId(), session);
+        nameToUuid.put(lowerName, player.getUniqueId());
+        recordSegmentPresence(cfg, session, today, true, isNewPlayer);
+        tagWorldBehavior(player, session, loc.getWorld().getName());
 
-        if (dirty) {
-            flushPdc(player, session);
+        if (resurrected7d) {
+            recordFeature(player, "retention:resurrected_7d", FeatureKind.ADOPTION, "Quay lại sau 7+ ngày nghỉ");
+        }
+        if (hitStreak3) {
+            recordFeature(player, "retention:play_streak_3d", FeatureKind.ADOPTION, "Chuỗi online 3 ngày liên tiếp");
+        }
+        if (hitStreak7) {
+            recordFeature(player, "retention:play_streak_7d", FeatureKind.ADOPTION, "Chuỗi online 7 ngày liên tiếp");
+        }
+
+        if (session.pdcDirty) {
+            flushPdc(player, session, true, now);
         }
 
         if (isNewPlayer) {
@@ -275,19 +448,12 @@ public final class TrackingService {
             // Poll final tutorial stage while session is still active before removing/classifying quit
             hm.handleQuit(player);
         }
-        session = sessions.remove(player.getUniqueId());
-        if (session == null) {
-            return;
-        }
         CompiledConfig cfg = config;
         long now = Instant.now().getEpochSecond();
         int today = RetentionMath.day(now, cfg.timezone());
         long sessionSecs = Math.max(0L, now - session.joinEpochSec);
 
-        if (session.newPlayer && !session.m5Committed) {
-            updateMovedFromSpawn(player, session, cfg);
-            commitFirstFiveMinutes(session, cfg);
-        }
+        recordActiveMinutesIfDue(cfg, session, today, now, true);
 
         boolean kickedOrTimeout = quitReason == PlayerQuitEvent.QuitReason.KICKED
                 || quitReason == PlayerQuitEvent.QuitReason.TIMED_OUT
@@ -296,6 +462,9 @@ public final class TrackingService {
                 && (now - session.lastDeathEpochSec) <= cfg.deathQuitWindowSeconds();
         boolean diedPvp = diedRecently && session.lastDeathByPvp;
         boolean diedPve = diedRecently && !session.lastDeathByPvp;
+
+        boolean completedTutorialRecently = session.tutorialCompletedEpochSec > 0
+                && (now - session.tutorialCompletedEpochSec) <= 600L;
 
         QuitReasonCode reasonCode = QuitClassifier.classify(new QuitClassifier.QuitSnapshot(
                 sessionSecs,
@@ -306,12 +475,37 @@ public final class TrackingService {
                 session.movedFromSpawn,
                 session.engaged,
                 session.usedMenuOrCmd,
-                session.activeFunnelFullName != null
+                session.activeFunnelFullName != null,
+                completedTutorialRecently
         ));
+        if (reasonCode == QuitReasonCode.QUIT_AFTER_TUTORIAL_COMPLETE) {
+            recordFeature(player, "friction:quit_after_tutorial", FeatureKind.FRICTION,
+                    FeatureRegistry.defaultDisplayName("friction:quit_after_tutorial"));
+        }
+        if (cfg.trackQuitContext()
+                && session.lastContextTag != null
+                && !session.lastContextTag.isBlank()
+                && (now - session.lastContextEpochSec) <= 300L
+                && (sessionSecs <= 900L || reasonCode != QuitReasonCode.NORMAL)) {
+            String key = "friction:quit_after:" + session.lastContextTag;
+            recordFeature(player, key, FeatureKind.FRICTION, FeatureRegistry.defaultDisplayName(key));
+        }
+
+        session = sessions.remove(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        nameToUuid.remove(session.playerNameLower, player.getUniqueId());
+
+        if (session.newPlayer && !session.m5Committed) {
+            updateMovedFromSpawn(player, session, cfg);
+            commitFirstFiveMinutes(session, cfg);
+        }
         DurationBucket bucket = QuitClassifier.bucketOf(sessionSecs);
         PlayerSegment segment = session.newPlayer ? PlayerSegment.NEW : PlayerSegment.RETURNING;
 
         counters.recordQuit(cfg.serverId(), today, segment.id(), bucket.id(), reasonCode.id(), 1);
+        recordSegmentSessionEnd(cfg, session, today, sessionSecs, true);
 
         if (session.activeFunnelFullName != null && session.activeStep > 0) {
             counters.recordFunnelStep(
@@ -329,7 +523,7 @@ public final class TrackingService {
         }
 
         if (session.pdcDirty) {
-            flushPdc(player, session);
+            flushPdc(player, session, true, now);
         }
     }
 
@@ -352,6 +546,7 @@ public final class TrackingService {
             return;
         }
         session.movedFromSpawn = true;
+        tagWorldBehavior(player, session, newWorldName);
         triggerByType(player, TriggerType.WORLD_ENTER, newWorldName, null, 0);
     }
 
@@ -385,6 +580,7 @@ public final class TrackingService {
         SessionState session = sessions.get(killer.getUniqueId());
         if (session != null) {
             session.engaged = true;
+            updatePlayerProfile(killer, PlayerPdcCodec.BIT_PVP_PLAYER, 0);
             triggerByType(killer, TriggerType.PLAYER_KILL, null, null, 0);
         }
         if (config.trackKillHeatmap() && victimLocation != null) {
@@ -399,6 +595,9 @@ public final class TrackingService {
         if (session != null) {
             session.lastDeathEpochSec = now;
             session.lastDeathByPvp = byPvp;
+            if (byPvp) {
+                updatePlayerProfile(victim, PlayerPdcCodec.BIT_PVP_PLAYER, 0);
+            }
             if (session.newPlayer && (now - session.joinEpochSec) <= FIVE_MINUTES_SECONDS) {
                 session.earlyDeath = true;
             }
@@ -443,6 +642,9 @@ public final class TrackingService {
         }
         if (!cfg.ignoredCommands().contains(normalized)) {
             session.usedMenuOrCmd = true;
+        }
+        for (BiConsumer<Player, String> observer : commandObservers) {
+            observer.accept(player, normalized);
         }
         triggerByType(player, TriggerType.COMMAND, null, normalized, 0);
     }
@@ -583,23 +785,43 @@ public final class TrackingService {
         }
 
         store.put(def.key(), tr.updated());
+        if (def.mode() == FunnelMode.SESSION) {
+            if (tr.fromStep() == 1 || !session.sessionAttemptIds.containsKey(def.key())) {
+                session.sessionAttemptIds.put(def.key(), UUID.randomUUID().toString());
+            }
+            if (tr.updated().completed()) {
+                session.sessionAttemptIds.remove(def.key());
+            }
+        }
         String fullFunnelName = cfg.fullFunnelName(def.key());
         for (int k = tr.fromStep(); k <= tr.toStep(); k++) {
             boolean isTargetStep = (k == tr.toStep());
+            boolean recordTimed = isTargetStep && tr.timed();
+            int deltaSec = recordTimed ? tr.deltaSeconds() : 0;
+            long fast = (recordTimed && deltaSec <= 60) ? 1L : 0L;
+            long med = (recordTimed && deltaSec > 60 && deltaSec <= 300) ? 1L : 0L;
+            long slow = (recordTimed && deltaSec > 300) ? 1L : 0L;
             counters.recordFunnelStep(
                     fullFunnelName,
                     tr.cohortDay(),
                     k,
                     1,
-                    (isTargetStep && tr.timed()) ? 1 : 0,
-                    (isTargetStep && tr.timed()) ? tr.deltaSeconds() : 0,
-                    0
+                    recordTimed ? 1 : 0,
+                    deltaSec,
+                    0,
+                    fast,
+                    med,
+                    slow
             );
         }
 
         if (def.mode() == FunnelMode.ONBOARDING) {
+            if (tr.updated().completed() && isTutorialFunnelKey(def.key())) {
+                session.tutorialCompletedEpochSec = now;
+                session.profileFlags |= PlayerPdcCodec.BIT_TUTORIAL_DONE;
+            }
             session.pdcDirty = true;
-            flushPdc(player, session);
+            flushPdc(player, session, true, now);
             refreshActiveUnfinishedFunnel(session, cfg);
         }
         return true;
@@ -631,19 +853,25 @@ public final class TrackingService {
             }
             if (session.lastCheckedDay != today) {
                 session.lastCheckedDay = today;
+                session.lastSeenDay = today;
                 session.featureDay = today;
                 session.featureMask = 0L;
+                session.econMask = 0L;
+                session.segmentDayMask = 0;
+                session.activeMinuteCountedToday = false;
                 session.pdcDirty = true;
                 if (session.firstDay > 0) {
-                    int updatedMask = applyRetentionMarks(cfg.serverId(), session.firstDay, session.retentionMask, today);
+                    int updatedMask = applyRetentionMarks(cfg, session.firstDay, session.retentionMask, today, session.profileFlags);
                     if (updatedMask != session.retentionMask) {
                         session.retentionMask = updatedMask;
                         session.pdcDirty = true;
                     }
                 }
+                recordSegmentPresence(cfg, session, today, false, false);
             }
+            recordActiveMinutesIfDue(cfg, session, today, now, false);
             if (session.pdcDirty) {
-                flushPdc(player, session);
+                flushPdc(player, session, false, now);
             }
             int elapsedMinutes = (int) ((now - session.joinEpochSec) / 60L);
             if (elapsedMinutes > 0) {
@@ -660,20 +888,254 @@ public final class TrackingService {
      */
     public void shutdownOnlineSessions() {
         CompiledConfig cfg = config;
+        long now = Instant.now().getEpochSecond();
+        int today = RetentionMath.day(now, cfg.timezone());
         for (Player player : Bukkit.getOnlinePlayers()) {
             SessionState session = sessions.remove(player.getUniqueId());
             if (session == null) {
                 continue;
             }
+            nameToUuid.remove(session.playerNameLower, player.getUniqueId());
+            recordActiveMinutesIfDue(cfg, session, today, now, true);
+            long sessionSecs = Math.max(0L, now - session.joinEpochSec);
+            recordSegmentSessionEnd(cfg, session, today, sessionSecs, false);
             if (session.newPlayer && !session.m5Committed) {
                 updateMovedFromSpawn(player, session, cfg);
                 commitFirstFiveMinutes(session, cfg);
             }
             if (session.pdcDirty) {
-                flushPdc(player, session);
+                flushPdc(player, session, true, now);
             }
         }
         sessions.clear();
+        nameToUuid.clear();
+    }
+
+    public void setPlayerContext(Player player, String contextTag) {
+        if (player == null || contextTag == null || contextTag.isBlank()) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        String clean = FeatureRegistry.sanitizeKey(contextTag);
+        if (clean.length() > 48) {
+            clean = clean.substring(0, 48);
+        }
+        if (!clean.isEmpty()) {
+            session.lastContextTag = clean;
+            session.lastContextEpochSec = Instant.now().getEpochSecond();
+        }
+    }
+
+    public String recentContext(UUID uuid, int maxAgeSeconds) {
+        if (uuid == null) {
+            return null;
+        }
+        SessionState session = sessions.get(uuid);
+        if (session == null || session.lastContextTag == null || session.lastContextTag.isBlank()) {
+            return null;
+        }
+        long age = Instant.now().getEpochSecond() - session.lastContextEpochSec;
+        return age <= maxAgeSeconds ? session.lastContextTag : null;
+    }
+
+    public String recentContextByName(String playerNameLower, int maxAgeSeconds) {
+        if (playerNameLower == null || playerNameLower.isBlank()) {
+            return null;
+        }
+        UUID uuid = nameToUuid.get(playerNameLower.toLowerCase(Locale.ROOT));
+        return recentContext(uuid, maxAgeSeconds);
+    }
+
+    public void recordMenuClick(Player player, String provider, String menuName, String itemDisplayName) {
+        if (player == null || isExempt(player)) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        session.usedMenuOrCmd = true;
+        session.engaged = true;
+        String cleanType = "zmenu".equalsIgnoreCase(provider) ? "zmenu" : "dm";
+        String cleanMenu = sanitizeMenuName(menuName);
+        String cleanItem = MenuEconCatalog.stripColors(itemDisplayName);
+        session.lastMenuType = cleanType;
+        session.lastMenuName = cleanMenu;
+        session.lastMenuItemDisplay = cleanItem;
+        session.lastMenuClickMs = System.currentTimeMillis();
+
+        CatalogEntry match = menuCatalog.lookupClick(cleanType, cleanMenu, cleanItem);
+        if (match != null) {
+            setPlayerContext(player, match.econKey());
+        } else if (!cleanMenu.isBlank()) {
+            setPlayerContext(player, cleanType + ":" + cleanMenu);
+        }
+    }
+
+    public CatalogEntry resolveRecentMenuEcon(UUID uuid, long absAmount, boolean isEarn) {
+        if (uuid == null) {
+            return null;
+        }
+        SessionState session = sessions.get(uuid);
+        if (session == null || session.lastMenuName == null || session.lastMenuName.isBlank()) {
+            return null;
+        }
+        if ((System.currentTimeMillis() - session.lastMenuClickMs) > 4_000L) {
+            return null;
+        }
+        CatalogEntry byClick = menuCatalog.lookupClick(session.lastMenuType, session.lastMenuName, session.lastMenuItemDisplay);
+        if (byClick != null && (byClick.amount() == 0L || byClick.amount() == absAmount) && byClick.isEarn() == isEarn) {
+            return byClick;
+        }
+        return menuCatalog.lookupByAmount(session.lastMenuType, session.lastMenuName, absAmount, isEarn);
+    }
+
+    public String currentSessionAttemptId(Player player, String funnelKey) {
+        if (player == null || funnelKey == null) {
+            return null;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        return session != null ? session.sessionAttemptIds.get(funnelKey) : null;
+    }
+
+    private static boolean isTutorialFunnelKey(String key) {
+        if (key == null) {
+            return false;
+        }
+        String low = key.toLowerCase(Locale.ROOT);
+        return low.contains("tutorial") || low.contains("onboard") || low.contains("gentut") || low.contains("tutien_intro");
+    }
+
+    private static String sanitizeMenuName(String menuName) {
+        String raw = menuName == null ? "" : menuName.trim();
+        if (raw.toLowerCase(Locale.ROOT).endsWith(".yml")) {
+            raw = raw.substring(0, raw.length() - 4);
+        } else if (raw.toLowerCase(Locale.ROOT).endsWith(".yaml")) {
+            raw = raw.substring(0, raw.length() - 5);
+        }
+        return FeatureRegistry.sanitizeKey(raw);
+    }
+
+    public void handleMenuOpen(Player player, String provider, String menuName) {
+        if (player == null || isExempt(player)) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        session.usedMenuOrCmd = true;
+        session.engaged = true;
+
+        String cleanProvider = FeatureRegistry.sanitizeKey(provider == null || provider.isBlank() ? "menu" : provider);
+        String rawMenu = menuName == null ? "" : menuName.trim();
+        if (rawMenu.toLowerCase(Locale.ROOT).endsWith(".yml")) {
+            rawMenu = rawMenu.substring(0, rawMenu.length() - 4);
+        } else if (rawMenu.toLowerCase(Locale.ROOT).endsWith(".yaml")) {
+            rawMenu = rawMenu.substring(0, rawMenu.length() - 5);
+        }
+        String cleanMenu = FeatureRegistry.sanitizeKey(rawMenu);
+        String combinedTag = cleanMenu.isBlank() ? cleanProvider : cleanProvider + ":" + cleanMenu;
+
+        setPlayerContext(player, combinedTag);
+        recordFeature(player, cleanProvider, FeatureKind.ADOPTION, FeatureRegistry.defaultDisplayName(cleanProvider));
+        if (config.trackPerMenuFeature() && !cleanMenu.isBlank()) {
+            recordFeature(player, combinedTag, FeatureKind.ADOPTION, cleanProvider + ": " + cleanMenu);
+        }
+        if (!cleanMenu.isBlank()) {
+            triggerByType(player, TriggerType.MENU_OPEN, null, cleanMenu, 0);
+            triggerByType(player, TriggerType.MENU_OPEN, null, combinedTag, 0);
+        }
+    }
+
+    public boolean recordEcon(Player player, String sourceKey, EconFlowKind kind, String displayName, long amount) {
+        CompiledConfig cfg = config;
+        if (!cfg.economyEnabled() || player == null || !player.isOnline() || isExempt(player) || amount <= 0L) {
+            return false;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return false;
+        }
+        String cleanKey = FeatureRegistry.sanitizeKey(sourceKey);
+        String fullEconName = cfg.fullEconName(cleanKey);
+        String label = (displayName != null && !displayName.isBlank())
+                ? displayName.trim()
+                : EconAttribution.defaultDisplayName(cleanKey);
+        if (econDisplayNames.size() < 512) {
+            econDisplayNames.putIfAbsent(fullEconName, label);
+        }
+
+        long now = Instant.now().getEpochSecond();
+        int today = RetentionMath.day(now, cfg.timezone());
+        if (session.featureDay != today) {
+            session.featureDay = today;
+            session.featureMask = 0L;
+            session.econMask = 0L;
+            session.activeMinuteCountedToday = false;
+            session.pdcDirty = true;
+        }
+        long bit = 1L << EconAttribution.bitSlot(cleanKey);
+        long uniqueDelta = 0L;
+        if ((session.econMask & bit) == 0L) {
+            session.econMask |= bit;
+            session.pdcDirty = true;
+            uniqueDelta = 1L;
+        }
+
+        PlayerSegment segment = session.newPlayer ? PlayerSegment.NEW : PlayerSegment.RETURNING;
+        EconFlowKind resolvedKind = kind != null ? kind : EconFlowKind.EARN_FREE;
+        counters.recordEcon(cfg.serverId(), today, fullEconName, resolvedKind.id(), segment.id(), 1L, uniqueDelta, amount, amount);
+        return true;
+    }
+
+    public String econDisplayName(String fullEconName) {
+        String stored = econDisplayNames.get(fullEconName);
+        if (stored != null && !stored.isBlank()) {
+            return stored;
+        }
+        int colon = fullEconName == null ? -1 : fullEconName.indexOf(':');
+        String shortKey = colon >= 0 && colon + 1 < fullEconName.length()
+                ? fullEconName.substring(colon + 1)
+                : (fullEconName == null ? "" : fullEconName);
+        return EconAttribution.defaultDisplayName(shortKey);
+    }
+
+    private void recordActiveMinutesIfDue(CompiledConfig cfg, SessionState session, int today, long now, boolean flushRemainder) {
+        if (!cfg.economyEnabled()) {
+            return;
+        }
+        long elapsedSec = now - session.lastActiveMinuteMarkEpochSec;
+        long minutes = elapsedSec / 60L;
+        if (flushRemainder && elapsedSec % 60L >= 30L) {
+            minutes += 1L;
+        }
+        if (minutes <= 0L) {
+            return;
+        }
+        session.lastActiveMinuteMarkEpochSec = flushRemainder ? now : (session.lastActiveMinuteMarkEpochSec + minutes * 60L);
+        session.totalPlaytimeMins = Math.max(0, session.totalPlaytimeMins + (int) minutes);
+        session.pdcDirty = true;
+        long uniqueDelta = 0L;
+        if (!session.activeMinuteCountedToday) {
+            session.activeMinuteCountedToday = true;
+            uniqueDelta = 1L;
+        }
+        PlayerSegment segment = session.newPlayer ? PlayerSegment.NEW : PlayerSegment.RETURNING;
+        counters.recordEcon(
+                cfg.serverId(),
+                today,
+                cfg.fullEconName(EconAttribution.ACTIVE_MINUTES_KEY),
+                EconFlowKind.ACTIVE_MINUTES.id(),
+                segment.id(),
+                0L,
+                uniqueDelta,
+                minutes,
+                0L
+        );
     }
 
     private void triggerByType(Player player, TriggerType type, String worldName, String arg, int minutes) {
@@ -687,6 +1149,7 @@ public final class TrackingService {
                     case COMMAND -> arg != null && step.commands().contains(arg);
                     case PLAYTIME_REACHED -> minutes >= step.playtimeMinutes();
                     case NPC_INTERACT -> step.npcName().isBlank() || (arg != null && step.npcName().equalsIgnoreCase(arg));
+                    case MENU_OPEN -> !step.menuName().isBlank() && arg != null && step.menuName().equalsIgnoreCase(arg);
                     default -> true;
                 };
                 if (matches) {
@@ -731,10 +1194,10 @@ public final class TrackingService {
         counters.recordHeat(cfg.fullWorldName(worldName), day, layer.id(), cx, cz, 1L);
     }
 
-    private int applyRetentionMarks(String serverId, int firstDay, int mask, int today) {
+    private int applyRetentionMarks(CompiledConfig cfg, int firstDay, int mask, int today, int profileFlags) {
         int delta = today - firstDay;
         int next = mask;
-        long d1 = 0, d3 = 0, d7 = 0;
+        long d1 = 0, d3 = 0, d7 = 0, d14 = 0, d30 = 0;
         if (delta == 1 && !RetentionMath.isBitSet(next, 1)) {
             next = RetentionMath.setBit(next, 1);
             d1 = 1;
@@ -747,10 +1210,131 @@ public final class TrackingService {
             next = RetentionMath.setBit(next, 3);
             d7 = 1;
         }
-        if (d1 != 0 || d3 != 0 || d7 != 0) {
-            counters.recordCohort(serverId, firstDay, 0, d1, d3, d7, 0, 0, 0, 0);
+        if (delta == 14 && !RetentionMath.isBitSet(next, 4)) {
+            next = RetentionMath.setBit(next, 4);
+            d14 = 1;
+        }
+        if (delta == 30 && !RetentionMath.isBitSet(next, 5)) {
+            next = RetentionMath.setBit(next, 5);
+            d30 = 1;
+        }
+        if (d1 != 0 || d3 != 0 || d7 != 0 || d14 != 0 || d30 != 0) {
+            counters.recordCohort(cfg.serverId(), firstDay, 0, d1, d3, d7, d14, d30, 0, 0, 0, 0);
+        }
+        if (cfg.segmentsEnabled() && (d1 != 0 || d7 != 0)) {
+            for (SegmentDimension dim : SegmentDimension.values()) {
+                int bucket = segmentBucket(profileFlags, dim);
+                counters.recordSegment(cfg.serverId(), firstDay, dim.id(), bucket, 0, 0, d1, d7, 0, 0, 0, 0);
+            }
         }
         return next;
+    }
+
+    public void updatePlayerProfile(Player player, int addFlags, int clearFlags) {
+        if (player == null || isExempt(player)) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        int nextFlags = (session.profileFlags & ~clearFlags) | addFlags;
+        if (nextFlags == session.profileFlags) {
+            return;
+        }
+        boolean becamePayer = (session.profileFlags & PlayerPdcCodec.BIT_PAYER) == 0
+                && (nextFlags & PlayerPdcCodec.BIT_PAYER) != 0;
+        session.profileFlags = nextFlags;
+        session.pdcDirty = true;
+
+        CompiledConfig cfg = config;
+        if (!cfg.segmentsEnabled()) {
+            return;
+        }
+        long now = Instant.now().getEpochSecond();
+        int today = RetentionMath.day(now, cfg.timezone());
+        if (session.featureDay != today) {
+            session.featureDay = today;
+            session.featureMask = 0L;
+            session.econMask = 0L;
+            session.segmentDayMask = 0;
+        }
+        for (SegmentDimension dim : SegmentDimension.values()) {
+            int bucket = segmentBucket(nextFlags, dim);
+            int bit = 1 << (dim.id() * 3 + bucket);
+            long activeDelta = 0L;
+            if ((session.segmentDayMask & bit) == 0) {
+                session.segmentDayMask |= bit;
+                activeDelta = 1L;
+            }
+            long payerDelta = becamePayer ? 1L : 0L;
+            if (activeDelta > 0 || payerDelta > 0) {
+                counters.recordSegment(cfg.serverId(), today, dim.id(), bucket,
+                        activeDelta, 0, 0, 0, 0, 0, 0, payerDelta);
+            }
+        }
+    }
+
+    private void recordSegmentPresence(
+            CompiledConfig cfg,
+            SessionState session,
+            int today,
+            boolean isSessionStart,
+            boolean countNewPlayer
+    ) {
+        if (!cfg.segmentsEnabled()) {
+            return;
+        }
+        for (SegmentDimension dim : SegmentDimension.values()) {
+            int bucket = segmentBucket(session.profileFlags, dim);
+            int bit = 1 << (dim.id() * 3 + bucket);
+            long activeDelta = 0L;
+            if ((session.segmentDayMask & bit) == 0) {
+                session.segmentDayMask |= bit;
+                session.pdcDirty = true;
+                activeDelta = 1L;
+            }
+            long newDelta = countNewPlayer ? 1L : 0L;
+            long sessionDelta = isSessionStart ? 1L : 0L;
+            if (activeDelta > 0 || newDelta > 0 || sessionDelta > 0) {
+                counters.recordSegment(cfg.serverId(), today, dim.id(), bucket,
+                        activeDelta, newDelta, 0, 0, sessionDelta, 0, 0, 0);
+            }
+        }
+    }
+
+    private void recordSegmentSessionEnd(
+            CompiledConfig cfg,
+            SessionState session,
+            int today,
+            long sessionSecs,
+            boolean countEarlyQuit
+    ) {
+        if (!cfg.segmentsEnabled()) {
+            return;
+        }
+        long mins = sessionSecs / 60L;
+        long earlyQuit = (countEarlyQuit && sessionSecs < FIVE_MINUTES_SECONDS) ? 1L : 0L;
+        if (mins <= 0L && earlyQuit <= 0L) {
+            return;
+        }
+        for (SegmentDimension dim : SegmentDimension.values()) {
+            int bucket = segmentBucket(session.profileFlags, dim);
+            counters.recordSegment(cfg.serverId(), today, dim.id(), bucket,
+                    0, 0, 0, 0, 0, mins, earlyQuit, 0);
+        }
+    }
+
+    private static int segmentBucket(int flags, SegmentDimension dim) {
+        return switch (dim) {
+            case PLATFORM -> (flags & PlayerPdcCodec.BIT_BEDROCK) != 0 ? 1 : 0;
+            case MONETIZATION -> (flags & PlayerPdcCodec.BIT_REPEAT_PAYER) != 0 ? 2
+                    : ((flags & PlayerPdcCodec.BIT_PAYER) != 0 ? 1 : 0);
+            case ACQUISITION -> (flags & PlayerPdcCodec.BIT_REFERRED) != 0 ? 1 : 0;
+            case DISCORD -> (flags & PlayerPdcCodec.BIT_DISCORD_LINKED) != 0 ? 1 : 0;
+            case CHECKIN -> (flags & PlayerPdcCodec.BIT_CHECKIN_7PLUS) != 0 ? 2
+                    : ((flags & PlayerPdcCodec.BIT_CHECKIN_1_6) != 0 ? 1 : 0);
+        };
     }
 
     private void updateMovedFromSpawn(Player player, SessionState session, CompiledConfig cfg) {
@@ -769,6 +1353,8 @@ public final class TrackingService {
 
     private void commitFirstFiveMinutes(SessionState session, CompiledConfig cfg) {
         session.m5Committed = true;
+        session.profileFlags |= PlayerPdcCodec.BIT_M5_COMMITTED;
+        session.pdcDirty = true;
         counters.recordCohort(
                 cfg.serverId(),
                 session.firstDay,
@@ -778,6 +1364,108 @@ public final class TrackingService {
                 session.usedMenuOrCmd ? 1 : 0,
                 session.earlyDeath ? 1 : 0
         );
+    }
+
+    private void tagWorldBehavior(Player player, SessionState session, String worldName) {
+        if (worldName == null || worldName.isBlank()) {
+            return;
+        }
+        String low = worldName.toLowerCase(Locale.ROOT);
+        String cleanWorld = FeatureRegistry.sanitizeKey(worldName);
+        if (!cleanWorld.isEmpty()) {
+            setPlayerContext(player, "world:" + cleanWorld);
+        }
+        if (low.contains("phoban") || low.contains("pho_ban") || low.contains("dungeon")
+                || low.contains("boss") || low.contains("bicanh") || low.contains("bi_canh")
+                || low.contains("raid") || low.contains("thap") || low.contains("tower")) {
+            updatePlayerProfile(player, PlayerPdcCodec.BIT_DUNGEON_PLAYER, 0);
+        } else if (low.contains("pvp") || low.contains("arena") || low.contains("koth")
+                || low.contains("ffa") || low.contains("duel") || low.contains("loidai") || low.contains("loi_dai")) {
+            updatePlayerProfile(player, PlayerPdcCodec.BIT_PVP_PLAYER, 0);
+        }
+    }
+
+    public PdcInspectSnapshot inspectPlayerPdc(Player player) {
+        if (player == null) {
+            return null;
+        }
+        byte[] raw = player.getPersistentDataContainer().get(pdcKey, PersistentDataType.BYTE_ARRAY);
+        PlayerPdcCodec.DecodeResult decoded = PlayerPdcCodec.decode(raw);
+        SessionState session = sessions.get(player.getUniqueId());
+        List<String> funnelList = new ArrayList<>();
+        if (session != null) {
+            for (Map.Entry<String, FunnelProgress> e : session.onboardingFunnels.entrySet()) {
+                FunnelProgress fp = e.getValue();
+                funnelList.add(e.getKey() + ": bước " + fp.maxStep() + (fp.completed() ? " (xong)" : " (đang chạy)"));
+            }
+            return new PdcInspectSnapshot(
+                    player.getName(),
+                    decoded.sourceVersion(),
+                    raw == null ? 0 : raw.length,
+                    session.firstDay,
+                    session.totalSessions,
+                    session.totalPlaytimeMins,
+                    session.lastSeenDay,
+                    session.playStreak,
+                    session.retentionMask,
+                    session.profileFlags,
+                    session.onboardingFunnels.size(),
+                    funnelList,
+                    session.pdcDirty,
+                    decoded.corrupted()
+            );
+        }
+        PdcState st = decoded.state();
+        for (Map.Entry<String, FunnelProgress> e : st.funnels().entrySet()) {
+            FunnelProgress fp = e.getValue();
+            funnelList.add(e.getKey() + ": bước " + fp.maxStep() + (fp.completed() ? " (xong)" : " (đang chạy)"));
+        }
+        return new PdcInspectSnapshot(
+                player.getName(),
+                decoded.sourceVersion(),
+                raw == null ? 0 : raw.length,
+                st.firstDay(),
+                st.totalSessions(),
+                st.totalPlaytimeMins(),
+                st.lastSeenDay(),
+                st.playStreak(),
+                st.retentionMask(),
+                st.profileFlags(),
+                st.funnels().size(),
+                funnelList,
+                false,
+                decoded.corrupted()
+        );
+    }
+
+    public boolean resetPlayerPdc(Player player) {
+        if (player == null) {
+            return false;
+        }
+        player.getPersistentDataContainer().remove(pdcKey);
+        SessionState prev = sessions.remove(player.getUniqueId());
+        if (prev != null) {
+            nameToUuid.remove(prev.playerNameLower, player.getUniqueId());
+        }
+        handleJoin(player, true);
+        return true;
+    }
+
+    public int migrateOnlinePdc() {
+        long now = Instant.now().getEpochSecond();
+        int migrated = 0;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            SessionState session = sessions.get(player.getUniqueId());
+            if (session == null || isExempt(player)) {
+                continue;
+            }
+            if (session.pdcDirty || session.pdcVersionRead < PlayerPdcCodec.VERSION) {
+                session.pdcDirty = true;
+                flushPdc(player, session, true, now);
+                migrated++;
+            }
+        }
+        return migrated;
     }
 
     private void refreshActiveUnfinishedFunnel(SessionState session, CompiledConfig cfg) {
@@ -799,16 +1487,34 @@ public final class TrackingService {
         session.activeCohortDay = latestCohortDay;
     }
 
-    private void flushPdc(Player player, SessionState session) {
+    private void flushPdc(Player player, SessionState session, boolean force, long nowEpochSec) {
+        if (!force && (nowEpochSec - session.lastPdcFlushEpochSec) < PDC_ROUTINE_FLUSH_SECONDS) {
+            return;
+        }
         PdcState state = new PdcState(
                 session.firstDay,
                 session.retentionMask,
                 new HashMap<>(session.onboardingFunnels),
                 session.featureDay,
-                session.featureMask
+                session.featureMask,
+                session.econMask,
+                session.segmentDayMask,
+                session.profileFlags,
+                session.totalSessions,
+                session.totalPlaytimeMins,
+                session.lastSeenDay,
+                session.playStreak,
+                session.tutorialCompletedEpochSec
         );
         byte[] encoded = PlayerPdcCodec.encode(state);
-        player.getPersistentDataContainer().set(pdcKey, PersistentDataType.BYTE_ARRAY, encoded);
+        long crc = PlayerPdcCodec.crc32(encoded);
+        session.lastPdcFlushEpochSec = nowEpochSec;
         session.pdcDirty = false;
+        if (crc == session.lastWrittenPdcCrc && session.pdcVersionRead == PlayerPdcCodec.VERSION) {
+            return;
+        }
+        player.getPersistentDataContainer().set(pdcKey, PersistentDataType.BYTE_ARRAY, encoded);
+        session.lastWrittenPdcCrc = crc;
+        session.pdcVersionRead = PlayerPdcCodec.VERSION;
     }
 }

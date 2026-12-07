@@ -38,7 +38,14 @@ public final class FeatureRegistry {
             Map.entry("friction:bm_recover", 21),
             Map.entry("friction:stage_fail", 22),
             Map.entry("friction:dungeon_abort", 23),
-            Map.entry("friction:unknown_cmd", 24)
+            Map.entry("friction:unknown_cmd", 24),
+            Map.entry("zmenu", 25),
+            Map.entry("deluxemenus", 26),
+            Map.entry("shop", 27),
+            Map.entry("trade", 28),
+            Map.entry("auctions", 29),
+            Map.entry("giftcode", 30),
+            Map.entry("kits", 31)
     );
 
     private static final Map<String, String> DEFAULT_LABELS = Map.ofEntries(
@@ -51,6 +58,7 @@ public final class FeatureRegistry {
             Map.entry("skyblock_island", "Tạo đảo Skyblock"),
             Map.entry("skyblock_upgrade", "Nâng cấp đảo Skyblock"),
             Map.entry("skyblock_mission", "Nhiệm vụ đảo Skyblock"),
+            Map.entry("skyblock_bank", "Ngân hàng đảo Skyblock"),
             Map.entry("tutien_realm", "Đột phá cảnh giới"),
             Map.entry("tutien_rebirth", "Chuyển sinh Tu Tiên"),
             Map.entry("tutien_skill", "Kỹ năng môn phái"),
@@ -61,12 +69,81 @@ public final class FeatureRegistry {
             Map.entry("boxmine_electric", "Đặt khối điện BoxMine"),
             Map.entry("authme_register", "Đăng ký AuthMe"),
             Map.entry("authme_login", "Đăng nhập AuthMe"),
+            Map.entry("zmenu", "Mở menu zMenu"),
+            Map.entry("deluxemenus", "Mở menu DeluxeMenus"),
+            Map.entry("shop", "Mua/Bán Shop"),
+            Map.entry("trade", "Giao dịch AxTrade"),
+            Map.entry("auctions", "Đấu giá Auctions"),
+            Map.entry("giftcode", "Nhập GiftCode"),
+            Map.entry("kits", "Nhận Kit"),
             Map.entry("friction:authme_fail", "Sai mật khẩu AuthMe"),
             Map.entry("friction:rp_fail", "Lỗi tải Resource Pack"),
             Map.entry("friction:bm_recover", "Kẹt quest BoxMine (Recover)"),
             Map.entry("friction:stage_fail", "Thất bại ải Stages"),
             Map.entry("friction:dungeon_abort", "Hủy / thua phó bản"),
-            Map.entry("friction:unknown_cmd", "Gõ sai lệnh")
+            Map.entry("friction:unknown_cmd", "Gõ sai lệnh"),
+            Map.entry("friction:kit_fail", "Lỗi nhận Kit"),
+            Map.entry("friction:trade_abort", "Hủy giao dịch AxTrade"),
+            Map.entry("topup_open", "Mở menu Nạp (/topup)"),
+            Map.entry("topup_paid", "Nạp thành công (Topup)"),
+            Map.entry("topup_referral", "Liên kết giới thiệu Nạp"),
+            Map.entry("chuyenxu", "Chuyển Xu (/chuyenxu)"),
+            Map.entry("lobby_checkin", "Điểm danh (SignLobby)"),
+            Map.entry("lobby_discord", "Liên kết Discord"),
+            Map.entry("lobby_luckywheel", "Vòng quay (SignLobby)"),
+            Map.entry("lobby_referral", "Mã giới thiệu (/ref)"),
+            Map.entry("lobby_membership", "Hội viên (/hoivien)"),
+            Map.entry("ledat_island", "Đảo LeDatIsland"),
+            Map.entry("axkoth", "Chiếm KOTH (LeDatAxKoth)"),
+            Map.entry("afk_zone", "Khu AFK (SuperAFK/AFKZone)"),
+            Map.entry("friction:topup_expired", "Đơn nạp hết hạn (Chưa thanh toán)"),
+            Map.entry("friction:topup_cancelled", "Hủy đơn nạp"),
+            Map.entry("friction:topup_underpaid", "Chuyển khoản thiếu tiền nạp"),
+            Map.entry("friction:checkin_needs_discord", "Điểm danh bị chặn (Chưa link Discord)"),
+            Map.entry("friction:island_reset", "Reset đảo LeDatIsland"),
+            Map.entry("friction:island_deleted", "Xóa đảo LeDatIsland"),
+            Map.entry("vote", "Vote Server"),
+            Map.entry("store_browse", "Duyệt Store (/store)"),
+            Map.entry("store_paid", "Mua hàng LeDatStore"),
+            Map.entry("blackmarket", "Mua Chợ Đen (BlackMarket)"),
+            Map.entry("orders", "Đặt hàng LeDatOrder"),
+            Map.entry("pickaxe_upgrade", "Nâng cấp Cúp (LeDatPickaxe)"),
+            Map.entry("pickaxe_respec", "Respec Cúp (LeDatPickaxe)"),
+            Map.entry("theforge", "Rèn đồ (LeDatTheForge)"),
+            Map.entry("duels", "Đấu 1v1 (Duels)"),
+            Map.entry("bf_devilfruit", "Cày Trái Ác Quỷ (BF)"),
+            Map.entry("bf_raid", "Kích hoạt Raid Altar (BF)"),
+            Map.entry("vylongen", "Máy tạo VyLonGen"),
+            Map.entry("mocnap", "Mốc Nạp BoxMine"),
+            Map.entry("practice_pvp", "PvP / Queue (LeDatPractice)"),
+            Map.entry("practice_bot", "Đánh Bot (TrainingBot)"),
+            Map.entry("gencore", "Lối chơi GenCore (GenPvP)"),
+            Map.entry("gen_tutorial", "Hướng dẫn GenTutorial"),
+            Map.entry("friction:vote_unclaimed_credits", "Mở Vote nhưng còn credit chưa đổi"),
+            Map.entry("friction:store_cart_abandon", "Bỏ giỏ hàng Store chưa mua"),
+            Map.entry("friction:store_qr_expired", "Đơn QR LeDatStore hết hạn"),
+            Map.entry("friction:store_qr_cancelled", "Hủy đơn QR LeDatStore"),
+            Map.entry("friction:blackmarket_no_buy", "Xem Chợ Đen nhưng không mua"),
+            Map.entry("friction:auction_cap_hit", "Đấu giá bị đầy slot đăng bán"),
+            Map.entry("friction:auction_unclaimed", "Thoát khi còn đồ AH chưa nhận"),
+            Map.entry("friction:pickaxe_ready_skip", "Đủ điều kiện nâng Cúp nhưng không nâng"),
+            Map.entry("friction:forge_low_quality", "Rèn thất bại / chất lượng thấp"),
+            Map.entry("friction:duelroom_intrusion", "Trận DuelsRoom bị phá (Intrusion)"),
+            Map.entry("friction:duelroom_fled", "Bỏ chạy / thoát khỏi DuelsRoom"),
+            Map.entry("friction:vylongen_slot_cap", "Chạm giới hạn slot VyLonGen"),
+            Map.entry("friction:crate_no_key", "Mở GUI hòm nhưng thiếu chìa khóa"),
+            Map.entry("friction:duel_queue_abandon", "Hủy hàng chờ Duel giữa chừng"),
+            Map.entry("friction:pass_unclaimed_ready", "Pass còn quà đã mở chưa nhận"),
+            Map.entry("friction:mocnap_open_ticket", "Còn ticket Mốc Nạp chưa xử lý"),
+            Map.entry("friction:practice_queue_abandon", "Rời hàng chờ Practice chưa có trận"),
+            Map.entry("friction:ffa_combat_ban", "Bị cấm FFA do thoát khi đang combat"),
+            Map.entry("friction:bot_arena_error", "Lỗi Arena/Tick khi đánh Bot"),
+            Map.entry("friction:bot_quit_mid", "Thoát giữa trận đánh Bot"),
+            Map.entry("friction:gentut_away", "Đi lạc khỏi vùng hướng dẫn GenTutorial"),
+            Map.entry("friction:gentut_skip", "Bỏ qua hướng dẫn GenTutorial"),
+            Map.entry("friction:gen_limit_cap", "Chạm giới hạn đặt máy Gen"),
+            Map.entry("friction:genlevel_unclaimed", "Thoát khi còn quà GenLevel chưa nhận"),
+            Map.entry("friction:quit_after_tutorial", "Thoát ngay sau khi xong Tutorial")
     );
 
     private FeatureRegistry() {
@@ -121,6 +198,9 @@ public final class FeatureRegistry {
         }
         if (clean.startsWith(UNKNOWN_CMD_PREFIX)) {
             return "Lệnh lỗi: /" + clean.substring(UNKNOWN_CMD_PREFIX.length());
+        }
+        if (clean.startsWith("friction:quit_after:")) {
+            return "Thoát sau: " + clean.substring("friction:quit_after:".length());
         }
         return clean;
     }

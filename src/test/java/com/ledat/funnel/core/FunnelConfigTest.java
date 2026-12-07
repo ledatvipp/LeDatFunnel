@@ -75,4 +75,31 @@ class FunnelConfigTest {
         assertTrue(result.errors().stream().anyMatch(e -> e.contains("config.yml > server-id")));
         assertTrue(result.errors().stream().anyMatch(e -> e.contains("missing continuous step 2")));
     }
+
+    @Test
+    void parsesDedicatedMysqlDatabaseConfigAndValidatesRequiredFields() {
+        YamlConfiguration valid = new YamlConfiguration();
+        valid.set("server-id", "skyrng");
+        valid.set("database.enabled", true);
+        valid.set("database.host", "23.111.15.73");
+        valid.set("database.port", 3306);
+        valid.set("database.database", "ledat_funnel");
+        valid.set("database.username", "funnel_writer");
+        valid.set("database.password", "secret");
+        valid.set("database.pool-size", 2);
+
+        CompileResult res = FunnelConfig.compile(valid);
+        assertTrue(res.isValid(), () -> String.join(", ", res.errors()));
+        assertTrue(res.config().database().enabled());
+        assertEquals("23.111.15.73", res.config().database().host());
+        assertEquals("ledat_funnel", res.config().database().database());
+
+        YamlConfiguration invalid = new YamlConfiguration();
+        invalid.set("server-id", "skyrng");
+        invalid.set("database.enabled", true);
+        invalid.set("database.host", "");
+        CompileResult bad = FunnelConfig.compile(invalid);
+        assertFalse(bad.isValid());
+        assertTrue(bad.errors().stream().anyMatch(e -> e.contains("database.host")));
+    }
 }

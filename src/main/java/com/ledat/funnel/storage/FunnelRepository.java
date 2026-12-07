@@ -34,6 +34,9 @@ public final class FunnelRepository {
     public static final int KIND_FUNNEL = 2;
     public static final int KIND_WORLD = 3;
     public static final int KIND_FEATURE = 4;
+    public static final int KIND_ECON = 5;
+    public static final int KIND_LANDMARK = 6;
+    public static final int KIND_TERRAIN = 7;
 
     public record DictEntry(int id, int kind, String name, int flags, String meta) {
     }
@@ -53,12 +56,20 @@ public final class FunnelRepository {
     public record FeatureBatchItem(int serverId, int day, int featureId, int segment, Counters.FeatureDelta delta) {
     }
 
+    public record EconBatchItem(int serverId, int day, int sourceId, int segment, Counters.EconDelta delta) {
+    }
+
+    public record SegmentBatchItem(int serverId, int day, int dim, int bucket, Counters.SegmentDelta delta) {
+    }
+
     public record ResolvedBatch(
             List<FunnelBatchItem> funnels,
             List<CohortBatchItem> cohorts,
             List<QuitBatchItem> quits,
             List<HeatBatchItem> heats,
-            List<FeatureBatchItem> features
+            List<FeatureBatchItem> features,
+            List<EconBatchItem> econs,
+            List<SegmentBatchItem> segments
     ) {
         public ResolvedBatch(
                 List<FunnelBatchItem> funnels,
@@ -66,13 +77,49 @@ public final class FunnelRepository {
                 List<QuitBatchItem> quits,
                 List<HeatBatchItem> heats
         ) {
-            this(funnels, cohorts, quits, heats, List.of());
+            this(funnels, cohorts, quits, heats, List.of(), List.of(), List.of());
+        }
+
+        public ResolvedBatch(
+                List<FunnelBatchItem> funnels,
+                List<CohortBatchItem> cohorts,
+                List<QuitBatchItem> quits,
+                List<HeatBatchItem> heats,
+                List<FeatureBatchItem> features
+        ) {
+            this(funnels, cohorts, quits, heats, features, List.of(), List.of());
+        }
+
+        public ResolvedBatch(
+                List<FunnelBatchItem> funnels,
+                List<CohortBatchItem> cohorts,
+                List<QuitBatchItem> quits,
+                List<HeatBatchItem> heats,
+                List<FeatureBatchItem> features,
+                List<EconBatchItem> econs
+        ) {
+            this(funnels, cohorts, quits, heats, features, econs, List.of());
         }
 
         public boolean isEmpty() {
             return funnels.isEmpty() && cohorts.isEmpty() && quits.isEmpty()
-                    && heats.isEmpty() && features.isEmpty();
+                    && heats.isEmpty() && features.isEmpty() && econs.isEmpty() && segments.isEmpty();
         }
+    }
+
+    public record RawSegmentRow(
+            int bucket,
+            long activeUsers,
+            long newUsers,
+            long d1Cohort,
+            long d1Returned,
+            long d7Cohort,
+            long d7Returned,
+            long sessions,
+            long playtimeMinutes,
+            long earlyQuits,
+            long payers
+    ) {
     }
 
     public record RawFeatureRow(
@@ -82,6 +129,18 @@ public final class FunnelRepository {
             String displayName,
             long uses,
             long uniqueUsers
+    ) {
+    }
+
+    public record RawEconRow(
+            int sourceId,
+            String sourceFullName,
+            int kind,
+            String displayName,
+            long txCount,
+            long uniqueUsers,
+            long totalAmount,
+            long maxTx
     ) {
     }
 
@@ -103,6 +162,8 @@ public final class FunnelRepository {
     private final String tQuitDay;
     private final String tHeat;
     private final String tFeatureDay;
+    private final String tEconDay;
+    private final String tSegmentDay;
 
     public FunnelRepository(DatabaseProvider database) {
         this(database, "ledatfunnel");
@@ -116,6 +177,8 @@ public final class FunnelRepository {
         this.tQuitDay = database.tableName(pluginId, "fn_quit_day");
         this.tHeat = database.tableName(pluginId, "fn_heat");
         this.tFeatureDay = database.tableName(pluginId, "fn_feature_day");
+        this.tEconDay = database.tableName(pluginId, "fn_econ_day");
+        this.tSegmentDay = database.tableName(pluginId, "fn_segment_day");
     }
 
     public String tableDict() {
@@ -142,6 +205,14 @@ public final class FunnelRepository {
         return tFeatureDay;
     }
 
+    public String tableEconDay() {
+        return tEconDay;
+    }
+
+    public String tableSegmentDay() {
+        return tSegmentDay;
+    }
+
     private boolean isSqlite() {
         return database.mode() == StorageMode.SQLITE;
     }
@@ -166,6 +237,9 @@ public final class FunnelRepository {
                             + "timed INTEGER NOT NULL DEFAULT 0,"
                             + "sum_secs INTEGER NOT NULL DEFAULT 0,"
                             + "quit_here INTEGER NOT NULL DEFAULT 0,"
+                            + "fast_count INTEGER NOT NULL DEFAULT 0,"
+                            + "med_count INTEGER NOT NULL DEFAULT 0,"
+                            + "slow_count INTEGER NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (funnel_id, day, step))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tCohortDay + " ("
                             + "server_id INTEGER NOT NULL,"
@@ -174,6 +248,8 @@ public final class FunnelRepository {
                             + "d1_returned INTEGER NOT NULL DEFAULT 0,"
                             + "d3_returned INTEGER NOT NULL DEFAULT 0,"
                             + "d7_returned INTEGER NOT NULL DEFAULT 0,"
+                            + "d14_returned INTEGER NOT NULL DEFAULT 0,"
+                            + "d30_returned INTEGER NOT NULL DEFAULT 0,"
                             + "m5_moved_spawn INTEGER NOT NULL DEFAULT 0,"
                             + "m5_engaged INTEGER NOT NULL DEFAULT 0,"
                             + "m5_used_cmd_gui INTEGER NOT NULL DEFAULT 0,"
@@ -203,6 +279,30 @@ public final class FunnelRepository {
                             + "uses INTEGER NOT NULL DEFAULT 0,"
                             + "unique_users INTEGER NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (server_id, day, feature_id, segment))");
+                    st.execute("CREATE TABLE IF NOT EXISTS " + tEconDay + " ("
+                            + "server_id INTEGER NOT NULL,"
+                            + "day INTEGER NOT NULL,"
+                            + "source_id INTEGER NOT NULL,"
+                            + "segment INTEGER NOT NULL,"
+                            + "tx_count INTEGER NOT NULL DEFAULT 0,"
+                            + "unique_users INTEGER NOT NULL DEFAULT 0,"
+                            + "total_amount INTEGER NOT NULL DEFAULT 0,"
+                            + "max_tx INTEGER NOT NULL DEFAULT 0,"
+                            + "PRIMARY KEY (server_id, day, source_id, segment))");
+                    st.execute("CREATE TABLE IF NOT EXISTS " + tSegmentDay + " ("
+                            + "server_id INTEGER NOT NULL,"
+                            + "day INTEGER NOT NULL,"
+                            + "dim INTEGER NOT NULL,"
+                            + "bucket INTEGER NOT NULL,"
+                            + "active_users INTEGER NOT NULL DEFAULT 0,"
+                            + "new_users INTEGER NOT NULL DEFAULT 0,"
+                            + "d1_returned INTEGER NOT NULL DEFAULT 0,"
+                            + "d7_returned INTEGER NOT NULL DEFAULT 0,"
+                            + "sessions INTEGER NOT NULL DEFAULT 0,"
+                            + "playtime_mins INTEGER NOT NULL DEFAULT 0,"
+                            + "early_quits INTEGER NOT NULL DEFAULT 0,"
+                            + "payers INTEGER NOT NULL DEFAULT 0,"
+                            + "PRIMARY KEY (server_id, day, dim, bucket))");
                 } else {
                     st.execute("CREATE TABLE IF NOT EXISTS " + tDict + " ("
                             + "id SMALLINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,"
@@ -219,6 +319,9 @@ public final class FunnelRepository {
                             + "timed INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "sum_secs BIGINT UNSIGNED NOT NULL DEFAULT 0,"
                             + "quit_here INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "fast_count INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "med_count INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "slow_count INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (funnel_id, day, step))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tCohortDay + " ("
                             + "server_id SMALLINT UNSIGNED NOT NULL,"
@@ -227,6 +330,8 @@ public final class FunnelRepository {
                             + "d1_returned INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "d3_returned INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "d7_returned INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "d14_returned INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "d30_returned INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "m5_moved_spawn INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "m5_engaged INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "m5_used_cmd_gui INT UNSIGNED NOT NULL DEFAULT 0,"
@@ -256,9 +361,73 @@ public final class FunnelRepository {
                             + "uses INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "unique_users INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (server_id, day, feature_id, segment))");
+                    st.execute("CREATE TABLE IF NOT EXISTS " + tEconDay + " ("
+                            + "server_id SMALLINT UNSIGNED NOT NULL,"
+                            + "day MEDIUMINT UNSIGNED NOT NULL,"
+                            + "source_id SMALLINT UNSIGNED NOT NULL,"
+                            + "segment TINYINT UNSIGNED NOT NULL,"
+                            + "tx_count INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "unique_users INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "total_amount BIGINT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "max_tx INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "PRIMARY KEY (server_id, day, source_id, segment))");
+                    st.execute("CREATE TABLE IF NOT EXISTS " + tSegmentDay + " ("
+                            + "server_id SMALLINT UNSIGNED NOT NULL,"
+                            + "day MEDIUMINT UNSIGNED NOT NULL,"
+                            + "dim TINYINT UNSIGNED NOT NULL,"
+                            + "bucket TINYINT UNSIGNED NOT NULL,"
+                            + "active_users INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "new_users INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "d1_returned INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "d7_returned INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "sessions INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "playtime_mins INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "early_quits INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "payers INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "PRIMARY KEY (server_id, day, dim, bucket))");
                 }
+                String intCol = sqlite ? "INTEGER NOT NULL DEFAULT 0" : "INT UNSIGNED NOT NULL DEFAULT 0";
+                ensureColumn(conn, st, sqlite, tFunnelDay, "fast_count", intCol);
+                ensureColumn(conn, st, sqlite, tFunnelDay, "med_count", intCol);
+                ensureColumn(conn, st, sqlite, tFunnelDay, "slow_count", intCol);
+                ensureColumn(conn, st, sqlite, tCohortDay, "d14_returned", intCol);
+                ensureColumn(conn, st, sqlite, tCohortDay, "d30_returned", intCol);
             }
         });
+    }
+
+    private static void ensureColumn(
+            Connection conn,
+            Statement st,
+            boolean sqlite,
+            String table,
+            String column,
+            String columnDef
+    ) throws SQLException {
+        boolean exists = false;
+        if (sqlite) {
+            try (ResultSet rs = st.executeQuery("PRAGMA table_info(" + table + ")")) {
+                while (rs.next()) {
+                    if (column.equalsIgnoreCase(rs.getString("name"))) {
+                        exists = true;
+                        break;
+                    }
+                }
+            }
+        } else {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS "
+                            + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?")) {
+                ps.setString(1, table);
+                ps.setString(2, column);
+                try (ResultSet rs = ps.executeQuery()) {
+                    exists = rs.next() && rs.getInt(1) > 0;
+                }
+            }
+        }
+        if (!exists) {
+            st.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + columnDef);
+        }
     }
 
     public CompletableFuture<DictEntry> upsertDict(int kind, String name, int flags, String meta) {
@@ -333,19 +502,27 @@ public final class FunnelRepository {
             if (!batch.features().isEmpty()) {
                 flushFeatures(conn, sqlite, batch.features());
             }
+            if (!batch.econs().isEmpty()) {
+                flushEcons(conn, sqlite, batch.econs());
+            }
+            if (!batch.segments().isEmpty()) {
+                flushSegments(conn, sqlite, batch.segments());
+            }
         });
     }
 
     private void flushFunnelSteps(Connection conn, boolean sqlite, List<FunnelBatchItem> items) throws SQLException {
         String sql = sqlite
-                ? "INSERT INTO " + tFunnelDay + " (funnel_id, day, step, reached, timed, sum_secs, quit_here) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                ? "INSERT INTO " + tFunnelDay + " (funnel_id, day, step, reached, timed, sum_secs, quit_here, fast_count, med_count, slow_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON CONFLICT(funnel_id, day, step) DO UPDATE SET "
                 + "reached = reached + excluded.reached, timed = timed + excluded.timed, "
-                + "sum_secs = sum_secs + excluded.sum_secs, quit_here = quit_here + excluded.quit_here"
-                : "INSERT INTO " + tFunnelDay + " (funnel_id, day, step, reached, timed, sum_secs, quit_here) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                + "sum_secs = sum_secs + excluded.sum_secs, quit_here = quit_here + excluded.quit_here, "
+                + "fast_count = fast_count + excluded.fast_count, med_count = med_count + excluded.med_count, slow_count = slow_count + excluded.slow_count"
+                : "INSERT INTO " + tFunnelDay + " (funnel_id, day, step, reached, timed, sum_secs, quit_here, fast_count, med_count, slow_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON DUPLICATE KEY UPDATE "
                 + "reached = reached + VALUES(reached), timed = timed + VALUES(timed), "
-                + "sum_secs = sum_secs + VALUES(sum_secs), quit_here = quit_here + VALUES(quit_here)";
+                + "sum_secs = sum_secs + VALUES(sum_secs), quit_here = quit_here + VALUES(quit_here), "
+                + "fast_count = fast_count + VALUES(fast_count), med_count = med_count + VALUES(med_count), slow_count = slow_count + VALUES(slow_count)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             for (FunnelBatchItem item : items) {
                 ps.setInt(1, item.funnelId());
@@ -355,6 +532,9 @@ public final class FunnelRepository {
                 ps.setLong(5, item.delta().timed());
                 ps.setLong(6, item.delta().sumSecs());
                 ps.setLong(7, item.delta().quitHere());
+                ps.setLong(8, item.delta().fastCount());
+                ps.setLong(9, item.delta().medCount());
+                ps.setLong(10, item.delta().slowCount());
                 ps.addBatch();
             }
             ps.executeBatch();
@@ -363,18 +543,20 @@ public final class FunnelRepository {
 
     private void flushCohorts(Connection conn, boolean sqlite, List<CohortBatchItem> items) throws SQLException {
         String sql = sqlite
-                ? "INSERT INTO " + tCohortDay + " (server_id, day, new_players, d1_returned, d3_returned, d7_returned, "
-                + "m5_moved_spawn, m5_engaged, m5_used_cmd_gui, m5_early_death) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                ? "INSERT INTO " + tCohortDay + " (server_id, day, new_players, d1_returned, d3_returned, d7_returned, d14_returned, d30_returned, "
+                + "m5_moved_spawn, m5_engaged, m5_used_cmd_gui, m5_early_death) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON CONFLICT(server_id, day) DO UPDATE SET "
                 + "new_players = new_players + excluded.new_players, d1_returned = d1_returned + excluded.d1_returned, "
                 + "d3_returned = d3_returned + excluded.d3_returned, d7_returned = d7_returned + excluded.d7_returned, "
+                + "d14_returned = d14_returned + excluded.d14_returned, d30_returned = d30_returned + excluded.d30_returned, "
                 + "m5_moved_spawn = m5_moved_spawn + excluded.m5_moved_spawn, m5_engaged = m5_engaged + excluded.m5_engaged, "
                 + "m5_used_cmd_gui = m5_used_cmd_gui + excluded.m5_used_cmd_gui, m5_early_death = m5_early_death + excluded.m5_early_death"
-                : "INSERT INTO " + tCohortDay + " (server_id, day, new_players, d1_returned, d3_returned, d7_returned, "
-                + "m5_moved_spawn, m5_engaged, m5_used_cmd_gui, m5_early_death) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                : "INSERT INTO " + tCohortDay + " (server_id, day, new_players, d1_returned, d3_returned, d7_returned, d14_returned, d30_returned, "
+                + "m5_moved_spawn, m5_engaged, m5_used_cmd_gui, m5_early_death) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON DUPLICATE KEY UPDATE "
                 + "new_players = new_players + VALUES(new_players), d1_returned = d1_returned + VALUES(d1_returned), "
                 + "d3_returned = d3_returned + VALUES(d3_returned), d7_returned = d7_returned + VALUES(d7_returned), "
+                + "d14_returned = d14_returned + VALUES(d14_returned), d30_returned = d30_returned + VALUES(d30_returned), "
                 + "m5_moved_spawn = m5_moved_spawn + VALUES(m5_moved_spawn), m5_engaged = m5_engaged + VALUES(m5_engaged), "
                 + "m5_used_cmd_gui = m5_used_cmd_gui + VALUES(m5_used_cmd_gui), m5_early_death = m5_early_death + VALUES(m5_early_death)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -386,10 +568,12 @@ public final class FunnelRepository {
                 ps.setLong(4, d.d1Returned());
                 ps.setLong(5, d.d3Returned());
                 ps.setLong(6, d.d7Returned());
-                ps.setLong(7, d.m5MovedSpawn());
-                ps.setLong(8, d.m5Engaged());
-                ps.setLong(9, d.m5UsedCmdGui());
-                ps.setLong(10, d.m5EarlyDeath());
+                ps.setLong(7, d.d14Returned());
+                ps.setLong(8, d.d30Returned());
+                ps.setLong(9, d.m5MovedSpawn());
+                ps.setLong(10, d.m5Engaged());
+                ps.setLong(11, d.m5UsedCmdGui());
+                ps.setLong(12, d.m5EarlyDeath());
                 ps.addBatch();
             }
             ps.executeBatch();
@@ -504,12 +688,177 @@ public final class FunnelRepository {
         });
     }
 
+    private void flushEcons(Connection conn, boolean sqlite, List<EconBatchItem> items) throws SQLException {
+        String sql = sqlite
+                ? "INSERT INTO " + tEconDay + " (server_id, day, source_id, segment, tx_count, unique_users, total_amount, max_tx) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                + "ON CONFLICT(server_id, day, source_id, segment) DO UPDATE SET "
+                + "tx_count = tx_count + excluded.tx_count, unique_users = unique_users + excluded.unique_users, "
+                + "total_amount = total_amount + excluded.total_amount, max_tx = MAX(max_tx, excluded.max_tx)"
+                : "INSERT INTO " + tEconDay + " (server_id, day, source_id, segment, tx_count, unique_users, total_amount, max_tx) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                + "ON DUPLICATE KEY UPDATE "
+                + "tx_count = tx_count + VALUES(tx_count), unique_users = unique_users + VALUES(unique_users), "
+                + "total_amount = total_amount + VALUES(total_amount), max_tx = GREATEST(max_tx, VALUES(max_tx))";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (EconBatchItem item : items) {
+                Counters.EconDelta d = item.delta();
+                ps.setInt(1, item.serverId());
+                ps.setInt(2, item.day());
+                ps.setInt(3, item.sourceId());
+                ps.setInt(4, item.segment());
+                ps.setLong(5, d.txCount());
+                ps.setLong(6, d.uniqueUsers());
+                ps.setLong(7, d.totalAmount());
+                ps.setLong(8, d.maxTx());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    public CompletableFuture<List<RawEconRow>> queryEconSummary(
+            Integer serverIdOrNull, int fromDay, int toDay, PlayerSegment segment) {
+        return database.query("funnel-query-econs", conn -> {
+            List<RawEconRow> out = new ArrayList<>();
+            StringBuilder sql = new StringBuilder(
+                    "SELECT e.source_id, d.name, d.flags, d.meta, "
+                    + "SUM(e.tx_count) AS tx, SUM(e.unique_users) AS uniq, "
+                    + "SUM(e.total_amount) AS amt, MAX(e.max_tx) AS mx "
+                    + "FROM " + tEconDay + " e "
+                    + "JOIN " + tDict + " d ON d.id = e.source_id AND d.kind = " + KIND_ECON + " "
+                    + "WHERE e.day BETWEEN ? AND ?");
+            if (serverIdOrNull != null) {
+                sql.append(" AND e.server_id = ?");
+            }
+            if (segment != PlayerSegment.ALL) {
+                sql.append(" AND e.segment = ?");
+            }
+            sql.append(" GROUP BY e.source_id, d.name, d.flags, d.meta ORDER BY amt DESC");
+            try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+                int idx = 1;
+                ps.setInt(idx++, fromDay);
+                ps.setInt(idx++, toDay);
+                if (serverIdOrNull != null) {
+                    ps.setInt(idx++, serverIdOrNull);
+                }
+                if (segment != PlayerSegment.ALL) {
+                    ps.setInt(idx++, segment.id());
+                }
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(new RawEconRow(
+                                rs.getInt("source_id"),
+                                rs.getString("name"),
+                                rs.getInt("flags"),
+                                rs.getString("meta"),
+                                rs.getLong("tx"),
+                                rs.getLong("uniq"),
+                                rs.getLong("amt"),
+                                rs.getLong("mx")
+                        ));
+                    }
+                }
+            }
+            return out;
+        });
+    }
+
+    private void flushSegments(Connection conn, boolean sqlite, List<SegmentBatchItem> items) throws SQLException {
+        String sql = sqlite
+                ? "INSERT INTO " + tSegmentDay + " (server_id, day, dim, bucket, active_users, new_users, d1_returned, d7_returned, sessions, playtime_mins, early_quits, payers) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                + "ON CONFLICT(server_id, day, dim, bucket) DO UPDATE SET "
+                + "active_users = active_users + excluded.active_users, new_users = new_users + excluded.new_users, "
+                + "d1_returned = d1_returned + excluded.d1_returned, d7_returned = d7_returned + excluded.d7_returned, "
+                + "sessions = sessions + excluded.sessions, playtime_mins = playtime_mins + excluded.playtime_mins, "
+                + "early_quits = early_quits + excluded.early_quits, payers = payers + excluded.payers"
+                : "INSERT INTO " + tSegmentDay + " (server_id, day, dim, bucket, active_users, new_users, d1_returned, d7_returned, sessions, playtime_mins, early_quits, payers) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                + "ON DUPLICATE KEY UPDATE "
+                + "active_users = active_users + VALUES(active_users), new_users = new_users + VALUES(new_users), "
+                + "d1_returned = d1_returned + VALUES(d1_returned), d7_returned = d7_returned + VALUES(d7_returned), "
+                + "sessions = sessions + VALUES(sessions), playtime_mins = playtime_mins + VALUES(playtime_mins), "
+                + "early_quits = early_quits + VALUES(early_quits), payers = payers + VALUES(payers)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (SegmentBatchItem item : items) {
+                Counters.SegmentDelta d = item.delta();
+                ps.setInt(1, item.serverId());
+                ps.setInt(2, item.day());
+                ps.setInt(3, item.dim());
+                ps.setInt(4, item.bucket());
+                ps.setLong(5, d.activeUsers());
+                ps.setLong(6, d.newUsers());
+                ps.setLong(7, d.d1Returned());
+                ps.setLong(8, d.d7Returned());
+                ps.setLong(9, d.sessions());
+                ps.setLong(10, d.playtimeMinutes());
+                ps.setLong(11, d.earlyQuits());
+                ps.setLong(12, d.payers());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    public CompletableFuture<List<RawSegmentRow>> querySegmentSummary(
+            Integer serverIdOrNull, int fromDay, int toDay, int dim, int today) {
+        return database.query("funnel-query-segments", conn -> {
+            StringBuilder sql = new StringBuilder(
+                    "SELECT day, bucket, active_users, new_users, d1_returned, d7_returned, "
+                    + "sessions, playtime_mins, early_quits, payers FROM " + tSegmentDay
+                    + " WHERE day BETWEEN ? AND ? AND dim = ?");
+            if (serverIdOrNull != null) {
+                sql.append(" AND server_id = ?");
+            }
+            Map<Integer, long[]> accByBucket = new HashMap<>();
+            try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+                int idx = 1;
+                ps.setInt(idx++, fromDay);
+                ps.setInt(idx++, toDay);
+                ps.setInt(idx++, dim);
+                if (serverIdOrNull != null) {
+                    ps.setInt(idx, serverIdOrNull);
+                }
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        int day = rs.getInt("day");
+                        int bucket = rs.getInt("bucket");
+                        long[] a = accByBucket.computeIfAbsent(bucket, ignored -> new long[10]);
+                        long np = rs.getLong("new_users");
+                        a[0] += rs.getLong("active_users");
+                        a[1] += np;
+                        if (RetentionMath.isCohortMature(day, 1, today)) {
+                            a[2] += np;
+                            a[3] += rs.getLong("d1_returned");
+                        }
+                        if (RetentionMath.isCohortMature(day, 7, today)) {
+                            a[4] += np;
+                            a[5] += rs.getLong("d7_returned");
+                        }
+                        a[6] += rs.getLong("sessions");
+                        a[7] += rs.getLong("playtime_mins");
+                        a[8] += rs.getLong("early_quits");
+                        a[9] += rs.getLong("payers");
+                    }
+                }
+            }
+            List<RawSegmentRow> out = new ArrayList<>(accByBucket.size());
+            accByBucket.entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .forEach(e -> {
+                        long[] a = e.getValue();
+                        out.add(new RawSegmentRow(e.getKey(), a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9]));
+                    });
+            return out;
+        });
+    }
+
     public CompletableFuture<Map<Integer, FunnelRules.StepAggregate>> queryFunnelAggregates(
             int funnelId, int fromDay, int toDay) {
         return database.query("funnel-query-steps", conn -> {
             Map<Integer, FunnelRules.StepAggregate> out = new HashMap<>();
             String sql = "SELECT step, SUM(reached) AS reached, SUM(timed) AS timed, "
-                    + "SUM(sum_secs) AS sum_secs, SUM(quit_here) AS quit_here "
+                    + "SUM(sum_secs) AS sum_secs, SUM(quit_here) AS quit_here, "
+                    + "SUM(fast_count) AS fast_count, SUM(med_count) AS med_count, SUM(slow_count) AS slow_count "
                     + "FROM " + tFunnelDay + " WHERE funnel_id = ? AND day BETWEEN ? AND ? GROUP BY step";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setInt(1, funnelId);
@@ -521,7 +870,10 @@ public final class FunnelRepository {
                                 rs.getLong("reached"),
                                 rs.getLong("timed"),
                                 rs.getLong("sum_secs"),
-                                rs.getLong("quit_here")
+                                rs.getLong("quit_here"),
+                                rs.getLong("fast_count"),
+                                rs.getLong("med_count"),
+                                rs.getLong("slow_count")
                         ));
                     }
                 }
@@ -571,7 +923,8 @@ public final class FunnelRepository {
 
             StringBuilder cohortSql = new StringBuilder(
                     "SELECT day, SUM(new_players) AS np, SUM(d1_returned) AS d1, SUM(d3_returned) AS d3, "
-                    + "SUM(d7_returned) AS d7, SUM(m5_moved_spawn) AS m5m, SUM(m5_engaged) AS m5e, "
+                    + "SUM(d7_returned) AS d7, SUM(d14_returned) AS d14, SUM(d30_returned) AS d30, "
+                    + "SUM(m5_moved_spawn) AS m5m, SUM(m5_engaged) AS m5e, "
                     + "SUM(m5_used_cmd_gui) AS m5c, SUM(m5_early_death) AS m5d FROM " + tCohortDay
                     + " WHERE day BETWEEN ? AND ?");
             if (serverIdOrNull != null) {
@@ -583,6 +936,8 @@ public final class FunnelRepository {
             long d1Cohort = 0L, d1Ret = 0L;
             long d3Cohort = 0L, d3Ret = 0L;
             long d7Cohort = 0L, d7Ret = 0L;
+            long d14Cohort = 0L, d14Ret = 0L;
+            long d30Cohort = 0L, d30Ret = 0L;
             long m5Moved = 0L, m5Engaged = 0L, m5CmdGui = 0L, m5Death = 0L;
 
             try (PreparedStatement ps = conn.prepareStatement(cohortSql.toString())) {
@@ -612,6 +967,14 @@ public final class FunnelRepository {
                             d7Cohort += np;
                             d7Ret += rs.getLong("d7");
                         }
+                        if (RetentionMath.isCohortMature(day, 14, today)) {
+                            d14Cohort += np;
+                            d14Ret += rs.getLong("d14");
+                        }
+                        if (RetentionMath.isCohortMature(day, 30, today)) {
+                            d30Cohort += np;
+                            d30Ret += rs.getLong("d30");
+                        }
                     }
                 }
             }
@@ -624,6 +987,10 @@ public final class FunnelRepository {
                     d3Cohort,
                     RetentionMath.percentage(d7Ret, d7Cohort),
                     d7Cohort,
+                    RetentionMath.percentage(d14Ret, d14Cohort),
+                    d14Cohort,
+                    RetentionMath.percentage(d30Ret, d30Cohort),
+                    d30Cohort,
                     RetentionMath.percentage(m5Moved, newPlayers),
                     RetentionMath.percentage(m5Engaged, newPlayers),
                     RetentionMath.percentage(m5CmdGui, newPlayers),

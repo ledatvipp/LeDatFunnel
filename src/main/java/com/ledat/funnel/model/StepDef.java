@@ -12,7 +12,8 @@ public record StepDef(
         String world,
         List<String> commands,
         int playtimeMinutes,
-        String npcName
+        String npcName,
+        String menuName
 ) {
     public StepDef(
             int step,
@@ -22,7 +23,19 @@ public record StepDef(
             List<String> commands,
             int playtimeMinutes
     ) {
-        this(step, name, trigger, world, commands, playtimeMinutes, "");
+        this(step, name, trigger, world, commands, playtimeMinutes, "", "");
+    }
+
+    public StepDef(
+            int step,
+            String name,
+            TriggerType trigger,
+            String world,
+            List<String> commands,
+            int playtimeMinutes,
+            String npcName
+    ) {
+        this(step, name, trigger, world, commands, playtimeMinutes, npcName, "");
     }
 
     public StepDef {
@@ -34,5 +47,6 @@ public record StepDef(
         commands = commands == null ? List.of() : List.copyOf(commands);
         playtimeMinutes = Math.max(0, playtimeMinutes);
         npcName = npcName == null ? "" : npcName.trim();
+        menuName = menuName == null ? "" : menuName.trim();
     }
 }

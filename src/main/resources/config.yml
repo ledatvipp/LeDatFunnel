@@ -1,8 +1,19 @@
-config-version: 2
+config-version: 5
 
 # Unique identifier for this server ([a-z0-9_-]{1,32}). Restart required if changed.
 server-id: survival
 timezone: Asia/Ho_Chi_Minh
+
+# Optional dedicated Shared MySQL database for LeDatFunnel (overrides LeDatPlatform storage for this plugin only)
+database:
+  enabled: false
+  host: "127.0.0.1"
+  port: 3306
+  database: "ledat_funnel"
+  username: "funnel_writer"
+  password: ""
+  table-prefix: ""
+  pool-size: 2
 
 # RAM aggregation & async flush settings
 flush-seconds: 60
@@ -48,6 +59,19 @@ maintenance:
   keep-funnel-days: 365
   keep-quit-days: 365
   keep-feature-days: 180
+  keep-econ-days: 180
+  keep-segment-days: 180
+
+segments:
+  enabled: true
+
+economy:
+  enabled: true
+  max-sources-per-day: 128
+  paid-sources:
+    - "topup:chuyenxu"
+    - "topup:banking"
+    - "topup:napthe"
 
 features:
   enabled: true
@@ -55,9 +79,12 @@ features:
   track-unknown-commands: true
   max-unknown-commands-per-day: 16
   track-per-npc: false
+  track-per-menu: false
+  track-quit-context: true
 
 hooks:
   auto-detect: true
+  luckperms: true
   tutien-core: true
   turtle-tutorial: true
   ledat-rng: true
@@ -72,6 +99,43 @@ hooks:
   excellent-crates: true
   superior-skyblock: true
   boxmine-core: true
+  ledat-clone: true
+  player-points: true
+  zmenu: true
+  deluxe-menus: true
+  ledat-island-ssb: true
+  shopgui-plus: true
+  ledat-shop: true
+  ax-trade: true
+  ax-auctions: true
+  turtle-giftcode: true
+  ledat-kits: true
+  bf-dungeon: true
+  ledat-topup: true
+  ledat-sign-lobby: true
+  ledat-chuyenxu: true
+  ledat-island: true
+  ledat-axkoth: true
+  ledat-superafk: true
+  ledat-vote: true
+  ledat-store: true
+  ledat-blackmarket: true
+  ledat-order: true
+  ledat-auctions: true
+  ledat-pickaxe: true
+  ledat-theforge: true
+  duels-room: true
+  bf-suite: true
+  vylongen: true
+  ledat-koth: true
+  ledat-crates: true
+  ledat-duels: true
+  turtle-pass: true
+  bm-mocnap: true
+  ax-afkzone: true
+  ledat-practice: true
+  gen-tutorial: true
+  gen-core: true
 
 turtle-tutorial:
   enabled: true
@@ -82,7 +146,7 @@ turtle-tutorial:
 
 funnels:
   survival_onboard:
-    name: "Hành Trình Tân Thủ"
+    name: "Hành Trình Người Mới"
     mode: onboarding
     icon: LADDER
     steps:

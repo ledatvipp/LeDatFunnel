@@ -3,20 +3,26 @@ package com.ledat.funnel.storage;
 import com.ledat.funnel.core.Counters;
 import com.ledat.funnel.core.FunnelRules;
 import com.ledat.funnel.model.DurationBucket;
+import com.ledat.funnel.model.EconFlowKind;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.HeatLayer;
 import com.ledat.funnel.model.PlayerSegment;
 import com.ledat.funnel.model.QuitReasonCode;
+import com.ledat.funnel.model.SegmentDimension;
 import com.ledat.funnel.storage.FunnelRepository.ChurnQueryResult;
 import com.ledat.funnel.storage.FunnelRepository.CohortBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.DictEntry;
+import com.ledat.funnel.storage.FunnelRepository.EconBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.FeatureBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.FunnelBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.HeatBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.QuitBatchItem;
+import com.ledat.funnel.storage.FunnelRepository.RawEconRow;
 import com.ledat.funnel.storage.FunnelRepository.RawFeatureRow;
 import com.ledat.funnel.storage.FunnelRepository.RawHotspot;
+import com.ledat.funnel.storage.FunnelRepository.RawSegmentRow;
 import com.ledat.funnel.storage.FunnelRepository.ResolvedBatch;
+import com.ledat.funnel.storage.FunnelRepository.SegmentBatchItem;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -118,6 +124,37 @@ class FunnelRepositorySqliteTest {
         assertEquals(4L, frictions.get(0).uses());
 
         assertEquals(1, repo.pruneChunk(repo.tableFeatureDay(), 20_780, 5000).get());
+
+        DictEntry econCrates = repo.upsertDict(FunnelRepository.KIND_ECON, "survival:crates", EconFlowKind.EARN_FREE.id(), "Mở hòm Crates").get();
+        DictEntry econShop = repo.upsertDict(FunnelRepository.KIND_ECON, "survival:zmenu:shop", EconFlowKind.SPEND.id(), "zMenu: shop").get();
+        repo.flushBatch(new ResolvedBatch(
+                List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(
+                        new EconBatchItem(server.id(), 20_770, econCrates.id(), PlayerSegment.NEW.id(), new Counters.EconDelta(3, 2, 150, 50)),
+                        new EconBatchItem(server.id(), 20_790, econCrates.id(), PlayerSegment.NEW.id(), new Counters.EconDelta(5, 4, 300, 100)),
+                        new EconBatchItem(server.id(), 20_790, econShop.id(), PlayerSegment.NEW.id(), new Counters.EconDelta(2, 2, 200, 150))
+                )
+        )).get();
+        List<RawEconRow> econs = repo.queryEconSummary(server.id(), 20_760, 20_790, PlayerSegment.NEW).get();
+        assertEquals(2, econs.size());
+        assertEquals(450L, econs.get(0).totalAmount());
+        assertEquals(1, repo.pruneChunk(repo.tableEconDay(), 20_780, 5000).get());
+
+        repo.flushBatch(new ResolvedBatch(
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(
+                        new SegmentBatchItem(server.id(), 20_788, SegmentDimension.PLATFORM.id(), 0,
+                                new Counters.SegmentDelta(100, 20, 10, 0, 120, 2400, 12, 8)),
+                        new SegmentBatchItem(server.id(), 20_788, SegmentDimension.PLATFORM.id(), 1,
+                                new Counters.SegmentDelta(40, 15, 3, 0, 50, 400, 18, 1)),
+                        new SegmentBatchItem(server.id(), 20_770, SegmentDimension.PLATFORM.id(), 0,
+                                new Counters.SegmentDelta(10, 2, 1, 0, 10, 100, 1, 0))
+                )
+        )).get();
+        List<RawSegmentRow> segs = repo.querySegmentSummary(server.id(), 20_760, 20_790, SegmentDimension.PLATFORM.id(), 20_790).get();
+        assertEquals(2, segs.size());
+        assertEquals(110L, segs.get(0).activeUsers());
+        assertEquals(1, repo.pruneChunk(repo.tableSegmentDay(), 20_780, 5000).get());
     }
 
     private static final class TestSqliteDatabaseProvider implements DatabaseProvider {

@@ -5,6 +5,8 @@ import com.ledat.funnel.model.DurationBucket;
 import com.ledat.funnel.model.Insight;
 import com.ledat.funnel.model.PlayerSegment;
 import com.ledat.funnel.model.QuitReasonCode;
+import com.ledat.funnel.model.SegmentDimension;
+import com.ledat.funnel.model.SegmentEntry;
 import com.ledat.funnel.model.StepReport;
 
 import java.util.ArrayList;
@@ -62,6 +64,19 @@ public final class InsightRules {
                                 "step", String.valueOf(slowest.step()),
                                 "name", slowest.name(),
                                 "time", formatDuration(slowest.avgSeconds())
+                        ),
+                        Insight.Severity.WARNING
+                );
+            }
+        }
+        for (StepReport s : steps) {
+            if (s.step() >= 2 && s.timedTotal() >= minSample && s.slowPct() >= 40.0) {
+                return new Insight(
+                        "insight.step-slow-distribution",
+                        Map.of(
+                                "step", String.valueOf(s.step()),
+                                "name", s.name(),
+                                "rate", formatPct(s.slowPct())
                         ),
                         Insight.Severity.WARNING
                 );
@@ -137,6 +152,71 @@ public final class InsightRules {
         }
 
         return new Insight("insight.healthy", Map.of(), Insight.Severity.INFO);
+    }
+
+    public static Insight forSegments(SegmentDimension dim, List<SegmentEntry> entries, int minSample) {
+        if (entries == null || entries.isEmpty()) {
+            return new Insight("insight.not-enough-data", Map.of("min_sample", String.valueOf(minSample)), Insight.Severity.INFO);
+        }
+        long totalActive = 0L;
+        for (SegmentEntry e : entries) {
+            totalActive += e.activeUsers();
+        }
+        if (totalActive < minSample) {
+            return new Insight("insight.not-enough-data", Map.of("min_sample", String.valueOf(minSample)), Insight.Severity.INFO);
+        }
+        if (dim == SegmentDimension.PLATFORM) {
+            SegmentEntry java = findBucket(entries, 0);
+            SegmentEntry bedrock = findBucket(entries, 1);
+            if (java != null && bedrock != null && java.activeUsers() >= minSample && bedrock.activeUsers() >= minSample
+                    && (bedrock.earlyQuitPct() - java.earlyQuitPct()) >= 12.0) {
+                return new Insight("insight.segment-bedrock-gap", Map.of(
+                        "bedrock_pct", formatPct(bedrock.earlyQuitPct()),
+                        "java_pct", formatPct(java.earlyQuitPct())
+                ), Insight.Severity.WARNING);
+            }
+        } else if (dim == SegmentDimension.DISCORD) {
+            SegmentEntry unlinked = findBucket(entries, 0);
+            SegmentEntry linked = findBucket(entries, 1);
+            if (unlinked != null && linked != null && unlinked.activeUsers() >= minSample && linked.activeUsers() >= minSample
+                    && (linked.d1Pct() - unlinked.d1Pct()) >= 10.0) {
+                return new Insight("insight.segment-discord-lift", Map.of(
+                        "linked_d1", formatPct(linked.d1Pct()),
+                        "unlinked_d1", formatPct(unlinked.d1Pct())
+                ), Insight.Severity.INFO);
+            }
+        } else if (dim == SegmentDimension.ACQUISITION) {
+            SegmentEntry organic = findBucket(entries, 0);
+            SegmentEntry referred = findBucket(entries, 1);
+            if (organic != null && referred != null && organic.activeUsers() >= minSample && referred.activeUsers() >= minSample
+                    && (referred.d1Pct() - organic.d1Pct() >= 10.0
+                    || referred.payerConversionPct() - organic.payerConversionPct() >= 5.0)) {
+                return new Insight("insight.segment-referral-lift", Map.of(
+                        "ref_d1", formatPct(referred.d1Pct()),
+                        "org_d1", formatPct(organic.d1Pct())
+                ), Insight.Severity.INFO);
+            }
+        } else if (dim == SegmentDimension.CHECKIN) {
+            SegmentEntry none = findBucket(entries, 0);
+            SegmentEntry streak7 = findBucket(entries, 2);
+            if (none != null && streak7 != null && none.activeUsers() >= minSample && streak7.activeUsers() >= minSample
+                    && (streak7.d1Pct() - none.d1Pct()) >= 10.0) {
+                return new Insight("insight.segment-checkin-lift", Map.of(
+                        "streak_d1", formatPct(streak7.d1Pct()),
+                        "none_d1", formatPct(none.d1Pct())
+                ), Insight.Severity.INFO);
+            }
+        }
+        return new Insight("insight.healthy", Map.of(), Insight.Severity.INFO);
+    }
+
+    private static SegmentEntry findBucket(List<SegmentEntry> entries, int bucket) {
+        for (SegmentEntry e : entries) {
+            if (e.bucket() == bucket) {
+                return e;
+            }
+        }
+        return null;
     }
 
     public static String formatPct(double pct) {

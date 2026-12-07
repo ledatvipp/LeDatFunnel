@@ -44,11 +44,15 @@ public final class MaintenanceService {
         int funnelCutoff = today - cfg.keepFunnelDays();
         int quitCutoff = today - cfg.keepQuitDays();
         int featureCutoff = today - cfg.keepFeatureDays();
+        int econCutoff = today - cfg.keepEconDays();
+        int segmentCutoff = today - cfg.keepSegmentDays();
 
         pruneLoop(repository.tableHeat(), heatCutoff, () ->
                 pruneLoop(repository.tableFunnelDay(), funnelCutoff, () ->
                         pruneLoop(repository.tableQuitDay(), quitCutoff, () ->
-                                pruneLoop(repository.tableFeatureDay(), featureCutoff, () -> running.set(false)))));
+                                pruneLoop(repository.tableFeatureDay(), featureCutoff, () ->
+                                        pruneLoop(repository.tableEconDay(), econCutoff, () ->
+                                                pruneLoop(repository.tableSegmentDay(), segmentCutoff, () -> running.set(false)))))));
     }
 
     private void pruneLoop(String table, int cutoffDay, Runnable onDone) {

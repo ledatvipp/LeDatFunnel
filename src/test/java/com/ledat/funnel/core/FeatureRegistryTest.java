@@ -39,4 +39,34 @@ class FeatureRegistryTest {
         assertTrue(FeatureRegistry.isUnknownCommandKey("survival:friction:unknown_cmd:helpme"));
         assertFalse(FeatureRegistry.isUnknownCommandKey("survival:crates"));
     }
+
+    @Test
+    void expandedHookAdoptionsAndFrictionsHaveFriendlyLabels() {
+        List<String> keys = List.of(
+                "vote", "store_browse", "store_paid", "blackmarket", "orders",
+                "pickaxe_upgrade", "pickaxe_respec", "theforge", "duels",
+                "bf_devilfruit", "bf_raid", "vylongen", "mocnap",
+                "practice_pvp", "practice_bot", "gencore", "gen_tutorial",
+                "friction:vote_unclaimed_credits", "friction:store_cart_abandon",
+                "friction:store_qr_expired", "friction:store_qr_cancelled",
+                "friction:blackmarket_no_buy", "friction:auction_cap_hit",
+                "friction:auction_unclaimed", "friction:pickaxe_ready_skip",
+                "friction:forge_low_quality", "friction:duelroom_intrusion",
+                "friction:duelroom_fled", "friction:vylongen_slot_cap",
+                "friction:crate_no_key", "friction:duel_queue_abandon",
+                "friction:pass_unclaimed_ready", "friction:mocnap_open_ticket",
+                "friction:practice_queue_abandon", "friction:ffa_combat_ban",
+                "friction:bot_arena_error", "friction:bot_quit_mid",
+                "friction:gentut_away", "friction:gentut_skip",
+                "friction:gen_limit_cap", "friction:genlevel_unclaimed"
+        );
+        for (String key : keys) {
+            String clean = FeatureRegistry.sanitizeKey(key);
+            assertEquals(key, clean, "Key truncated or altered: " + key);
+            int slot = FeatureRegistry.bitSlot(clean);
+            assertTrue(slot >= 0 && slot < 64);
+            String label = FeatureRegistry.defaultDisplayName(clean);
+            assertFalse(label.equals(clean), "Missing Vietnamese label for " + key);
+        }
+    }
 }

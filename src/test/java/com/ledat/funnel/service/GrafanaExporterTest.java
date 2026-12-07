@@ -52,6 +52,8 @@ class GrafanaExporterTest {
         assertTrue(sql.contains("'funnel_ro'@'10.0.0.6'"));
         assertTrue(sql.contains("GRANT SELECT ON ledat_ledatfunnel_fn_funnel_day"));
         assertTrue(sql.contains("GRANT SELECT ON ledat_ledatfunnel_fn_feature_day"));
+        assertTrue(sql.contains("GRANT SELECT ON ledat_ledatfunnel_fn_econ_day"));
+        assertTrue(sql.contains("GRANT SELECT ON ledat_ledatfunnel_fn_segment_day"));
         assertFalse(sql.contains("{t_"));
         assertFalse(sql.contains("{grafana_host}"));
 
@@ -60,8 +62,10 @@ class GrafanaExporterTest {
         assertFalse(ds.contains("{mysql_host}"));
 
         JsonObject parsed = JsonParser.parseString(json).getAsJsonObject();
-        assertEquals("ledatfunnel-v4", parsed.get("uid").getAsString());
+        assertEquals("ledatfunnel-v6", parsed.get("uid").getAsString());
         assertTrue(json.contains("ledat_ledatfunnel_fn_feature_day"));
+        assertTrue(json.contains("ledat_ledatfunnel_fn_econ_day"));
+        assertTrue(json.contains("ledat_ledatfunnel_fn_segment_day"));
         assertFalse(json.contains("{t_"));
         assertFalse(json.contains("{tz}"));
         assertTrue(json.contains("+ 25200"));

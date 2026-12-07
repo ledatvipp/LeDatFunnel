@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Coordinates automatic detection, safe dynamic binding, and periodic polling for all 14 supported server plugins.
+ * Coordinates automatic detection, safe dynamic binding, and periodic polling for all 52 supported server plugins.
  */
 public final class HookManager {
 
@@ -25,6 +25,11 @@ public final class HookManager {
     public HookManager(Plugin plugin, LeDatPlatformApi platform, TrackingService tracking) {
         this.context = new HookContext(plugin, platform, tracking, new DynamicEventBridge(plugin));
         this.allHooks = List.of(
+                new LeDatCloneHook(),
+                new LuckPermsHook(),
+                new PlayerPointsHook(),
+                new ZMenuHook(),
+                new DeluxeMenusHook(),
                 new TuTienCoreHook(),
                 new TurtleTutorialBridgeHook(),
                 new LeDatRngHook(),
@@ -34,11 +39,44 @@ public final class HookManager {
                 new FancyNpcsHook(),
                 new LeDatStagesHook(),
                 new LeDatDungeon206Hook(),
+                new BfDungeonHook(),
                 new LeDatQuestsHook(),
                 new LeDatBattlePassHook(),
                 new ExcellentCratesHook(),
                 new SuperiorSkyblockHook(),
-                new BoxmineCoreHook()
+                new LeDatIslandSsbHook(),
+                new BoxmineCoreHook(),
+                new ShopGuiPlusHook(),
+                new LeDatShopHook(),
+                new AxTradeHook(),
+                new AxAuctionsHook(),
+                new TurtleGiftCodeHook(),
+                new LeDatKitsHook(),
+                new LeDatTopupHook(),
+                new LeDatSignLobbyHook(),
+                new LeDatChuyenXuHook(),
+                new LeDatIslandHook(),
+                new LeDatAxKothHook(),
+                new LeDatSuperAfkHook(),
+                new LeDatVoteHook(),
+                new LeDatStoreHook(),
+                new LeDatBlackMarketHook(),
+                new LeDatOrderHook(),
+                new LeDatAuctionsHook(),
+                new LeDatPickaxeHook(),
+                new LeDatTheForgeHook(),
+                new DuelsRoomHook(),
+                new BlockFruitSuiteHook(),
+                new VyLonGenHook(),
+                new LeDatKothHook(),
+                new LeDatCratesHook(),
+                new LeDatDuelsHook(),
+                new TurtlePassSuiteHook(),
+                new BmMocNapHook(),
+                new AxAfkZoneHook(),
+                new LeDatPracticeHook(),
+                new GenTutorialHook(),
+                new GenCoreHook()
         );
     }
 
@@ -93,8 +131,18 @@ public final class HookManager {
         }
         for (PluginHook hook : activeHooks) {
             hook.pollOnline(player, context);
-            hook.onPlayerQuit(player.getUniqueId());
+            hook.onPlayerQuit(player, context);
         }
+    }
+
+    public void uninstallAll() {
+        for (PluginHook hook : activeHooks) {
+            try {
+                hook.uninstall();
+            } catch (Throwable ignored) {
+            }
+        }
+        activeHooks.clear();
     }
 
     public int activeCount() {

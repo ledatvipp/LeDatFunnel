@@ -4,6 +4,8 @@ import com.ledat.funnel.core.InsightRules;
 import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.model.ChurnReport;
 import com.ledat.funnel.model.CohortReport;
+import com.ledat.funnel.model.EconEntry;
+import com.ledat.funnel.model.EconReport;
 import com.ledat.funnel.model.FeatureEntry;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.Filter;
@@ -11,7 +13,11 @@ import com.ledat.funnel.model.FunnelReport;
 import com.ledat.funnel.model.HeatLayer;
 import com.ledat.funnel.model.HotspotEntry;
 import com.ledat.funnel.model.Insight;
+import com.ledat.funnel.model.PlayerSegment;
 import com.ledat.funnel.model.QuitReasonCode;
+import com.ledat.funnel.model.SegmentDimension;
+import com.ledat.funnel.model.SegmentEntry;
+import com.ledat.funnel.model.SegmentReport;
 import com.ledat.funnel.model.StepReport;
 import com.ledat.funnel.service.ReportService;
 import com.ledat.funnel.service.ReportService.HubSummary;
@@ -27,6 +33,7 @@ import vn.ledat.platform.api.bedrockform.BedrockFormService;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -91,6 +98,10 @@ public final class BedrockMenus {
                         click -> openChurn(click.player()))
                 .button("features", text(locale, "bedrock.btn-features", Map.of("count", String.valueOf(summary.activeFeatureCount()))),
                         click -> openFeatures(click.player(), FeatureKind.ADOPTION))
+                .button("economy", text(locale, "bedrock.btn-economy", Map.of("count", String.valueOf(summary.econSourceCount()))),
+                        click -> openEconomy(click.player(), 0))
+                .button("segments", text(locale, "bedrock.btn-segments", Map.of()),
+                        click -> openSegments(click.player(), SegmentDimension.PLATFORM))
                 .button("heatmap", text(locale, "bedrock.btn-heatmap", Map.of("worlds", String.valueOf(summary.worldCount()))),
                         click -> openHeatmapWorlds(click.player()))
                 .button("filter", text(locale, "bedrock.btn-filter", Map.of()),
@@ -185,6 +196,8 @@ public final class BedrockMenus {
                             Map.entry("d1", InsightRules.formatPct(c.d1Pct())),
                             Map.entry("d3", InsightRules.formatPct(c.d3Pct())),
                             Map.entry("d7", InsightRules.formatPct(c.d7Pct())),
+                            Map.entry("d14", InsightRules.formatPct(c.d14Pct())),
+                            Map.entry("d30", InsightRules.formatPct(c.d30Pct())),
                             Map.entry("moved", InsightRules.formatPct(c.m5MovedPct())),
                             Map.entry("engaged", InsightRules.formatPct(c.m5EngagedPct())),
                             Map.entry("cmd_gui", InsightRules.formatPct(c.m5CmdGuiPct())),
@@ -249,6 +262,106 @@ public final class BedrockMenus {
                                     click -> openFeatures(click.player(), otherKind))
                             .button("filter", text(locale, "bedrock.btn-filter", Map.of()),
                                     click -> filterDialog.open(click.player(), p -> openFeatures(p, kind)))
+                            .button("back", text(locale, "bedrock.btn-back", Map.of()),
+                                    click -> openHub(click.player()))
+                            .open(online);
+                }));
+    }
+
+    public void openEconomy(Player player, int tab) {
+        Filter filter = reports.getFilter(player.getUniqueId());
+        reports.loadEconomy(filter).whenComplete((report, error) ->
+                platform.scheduler().scoped(plugin).runOnlinePlayer(player.getUniqueId(), online -> {
+                    if (error != null) {
+                        platform.languages().send(online, plugin, "report.failed", Map.of());
+                        return;
+                    }
+                    String locale = platform.languages().resolveLocale(online);
+                    int activeTab = Math.max(0, Math.min(2, tab));
+                    int nextTab = (activeTab + 1) % 3;
+                    List<EconEntry> list = switch (activeTab) {
+                        case 1 -> report.topPaidSources();
+                        case 2 -> report.topSinks();
+                        default -> report.topFreeSources();
+                    };
+                    String tabKey = switch (activeTab) {
+                        case 1 -> "gui.economy.tab-name-paid";
+                        case 2 -> "gui.economy.tab-name-spend";
+                        default -> "gui.economy.tab-name-free";
+                    };
+                    String nextKey = switch (nextTab) {
+                        case 1 -> "gui.economy.tab-name-paid";
+                        case 2 -> "gui.economy.tab-name-spend";
+                        default -> "gui.economy.tab-name-free";
+                    };
+                    String tabLabel = platform.languages().plain(plugin, locale, tabKey, Map.of());
+                    String nextLabel = platform.languages().plain(plugin, locale, nextKey, Map.of());
+
+                    StringBuilder body = new StringBuilder(platform.languages().plain(plugin, locale, "bedrock.economy-content", Map.of(
+                            "tab", tabLabel,
+                            "free_rate", String.format(Locale.ROOT, "%.1f", report.freeEarnPerHour()),
+                            "spend_rate", String.format(Locale.ROOT, "%.1f", report.spendPerHour()),
+                            "sink_pct", InsightRules.formatPct(report.sinkRatioPct()),
+                            "hours", String.format(Locale.ROOT, "%.1f", report.activePlayerMinutes() / 60.0)
+                    )));
+                    int rank = 1;
+                    for (EconEntry entry : list.stream().limit(10).toList()) {
+                        body.append('\n').append(platform.languages().plain(plugin, locale, "bedrock.economy-line", Map.of(
+                                "rank", String.valueOf(rank++),
+                                "name", entry.displayName(),
+                                "amount", String.valueOf(entry.totalAmount()),
+                                "unique", String.valueOf(entry.uniqueUsers()),
+                                "pct", InsightRules.formatPct(entry.sharePct())
+                        )));
+                    }
+                    platform.forms().simple(plugin, "funnel:economy")
+                            .title(text(locale, "bedrock.economy-title", Map.of("tab", tabLabel, "range", filter.rangeDays() + "d")))
+                            .content(Component.text(body.toString()))
+                            .button("toggle", text(locale, "bedrock.btn-economy-toggle", Map.of("tab", nextLabel)),
+                                    click -> openEconomy(click.player(), nextTab))
+                            .button("filter", text(locale, "bedrock.btn-filter", Map.of()),
+                                    click -> filterDialog.open(click.player(), p -> openEconomy(p, activeTab)))
+                            .button("back", text(locale, "bedrock.btn-back", Map.of()),
+                                    click -> openHub(click.player()))
+                            .open(online);
+                }));
+    }
+
+    public void openSegments(Player player, SegmentDimension dim) {
+        Filter filter = reports.getFilter(player.getUniqueId());
+        reports.loadSegments(filter, dim).whenComplete((report, error) ->
+                platform.scheduler().scoped(plugin).runOnlinePlayer(player.getUniqueId(), online -> {
+                    if (error != null) {
+                        platform.languages().send(online, plugin, "report.failed", Map.of());
+                        return;
+                    }
+                    String locale = platform.languages().resolveLocale(online);
+                    String dimLabel = platform.languages().plain(plugin, locale, dim.langKey(), Map.of());
+                    SegmentDimension nextDim = dim.next();
+                    String nextLabel = platform.languages().plain(plugin, locale, nextDim.langKey(), Map.of());
+
+                    StringBuilder body = new StringBuilder(platform.languages().plain(plugin, locale, "bedrock.segments-content", Map.of(
+                            "dim", dimLabel,
+                            "insight", resolveInsightPlain(locale, report.insight())
+                    )));
+                    for (SegmentEntry e : report.entries()) {
+                        String bucketLabel = platform.languages().plain(plugin, locale, dim.bucketLangKey(e.bucket()), Map.of());
+                        body.append('\n').append(platform.languages().plain(plugin, locale, "bedrock.segments-line", Map.of(
+                                "bucket", bucketLabel,
+                                "active", String.valueOf(e.activeUsers()),
+                                "avg_mins", String.format(Locale.ROOT, "%.1f", e.avgSessionMinutes()),
+                                "early_pct", InsightRules.formatPct(e.earlyQuitPct()),
+                                "d1", InsightRules.formatPct(e.d1Pct()),
+                                "payer_pct", InsightRules.formatPct(e.payerConversionPct())
+                        )));
+                    }
+                    platform.forms().simple(plugin, "funnel:segments")
+                            .title(text(locale, "bedrock.segments-title", Map.of("dim", dimLabel, "range", filter.rangeDays() + "d")))
+                            .content(Component.text(body.toString()))
+                            .button("toggle", text(locale, "bedrock.btn-segments-toggle", Map.of("dim", nextLabel)),
+                                    click -> openSegments(click.player(), nextDim))
+                            .button("filter", text(locale, "bedrock.btn-filter", Map.of()),
+                                    click -> filterDialog.open(click.player(), p -> openSegments(p, dim)))
                             .button("back", text(locale, "bedrock.btn-back", Map.of()),
                                     click -> openHub(click.player()))
                             .open(online);

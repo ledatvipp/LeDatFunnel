@@ -33,6 +33,20 @@ public final class FunnelConfig {
     public record WorldHeatRule(int cellSize, int presenceRadius) {
     }
 
+    public record DatabaseConfig(
+            boolean enabled,
+            String host,
+            int port,
+            String database,
+            String username,
+            String password,
+            String tablePrefix,
+            int poolSize
+    ) {
+        public static final DatabaseConfig DISABLED =
+                new DatabaseConfig(false, "127.0.0.1", 3306, "ledat_funnel", "funnel_writer", "", "", 2);
+    }
+
     public record CompiledConfig(
             String serverId,
             ZoneId timezone,
@@ -61,11 +75,19 @@ public final class FunnelConfig {
             int keepFunnelDays,
             int keepQuitDays,
             int keepFeatureDays,
+            int keepEconDays,
+            int keepSegmentDays,
+            boolean segmentsEnabled,
+            boolean economyEnabled,
+            int maxEconSourcesPerDay,
+            Set<String> paidEconSources,
             boolean featuresEnabled,
             int maxFeaturesPerDay,
             boolean trackUnknownCommands,
             int maxUnknownCommandsPerDay,
             boolean trackPerNpcFeature,
+            boolean trackPerMenuFeature,
+            boolean trackQuitContext,
             boolean hooksAutoDetect,
             Map<String, Boolean> hookToggles,
             boolean tutorialEnabled,
@@ -75,8 +97,136 @@ public final class FunnelConfig {
             Map<String, FunnelDef> funnels,
             boolean grafanaExportOnEnable,
             String grafanaMysqlHost,
-            String grafanaHost
+            String grafanaHost,
+            DatabaseConfig database
     ) {
+        public CompiledConfig(
+                String serverId,
+                ZoneId timezone,
+                int flushSeconds,
+                int bufferMaxMinutes,
+                int reportCacheSeconds,
+                int minSample,
+                long timeCapSeconds,
+                long sessionAttemptTimeoutSeconds,
+                boolean startStepRequired,
+                String excludePermission,
+                boolean excludeNpcMetadata,
+                int spawnRadiusBlocks,
+                long deathQuitWindowSeconds,
+                Set<String> ignoredCommands,
+                boolean heatmapEnabled,
+                int heatmapSampleSeconds,
+                int defaultCellSize,
+                int defaultPresenceRadius,
+                int maxCellsPerWorldPerDay,
+                boolean trackKillHeatmap,
+                Set<String> blacklistWorlds,
+                Map<String, WorldHeatRule> worldHeatRules,
+                boolean maintenanceEnabled,
+                int keepHeatDays,
+                int keepFunnelDays,
+                int keepQuitDays,
+                int keepFeatureDays,
+                int keepEconDays,
+                int keepSegmentDays,
+                boolean segmentsEnabled,
+                boolean economyEnabled,
+                int maxEconSourcesPerDay,
+                Set<String> paidEconSources,
+                boolean featuresEnabled,
+                int maxFeaturesPerDay,
+                boolean trackUnknownCommands,
+                int maxUnknownCommandsPerDay,
+                boolean trackPerNpcFeature,
+                boolean trackPerMenuFeature,
+                boolean trackQuitContext,
+                boolean hooksAutoDetect,
+                Map<String, Boolean> hookToggles,
+                boolean tutorialEnabled,
+                List<String> tutorialInclude,
+                List<String> tutorialExclude,
+                boolean tutorialIncludeQuests,
+                Map<String, FunnelDef> funnels,
+                boolean grafanaExportOnEnable,
+                String grafanaMysqlHost,
+                String grafanaHost
+        ) {
+            this(serverId, timezone, flushSeconds, bufferMaxMinutes, reportCacheSeconds, minSample,
+                    timeCapSeconds, sessionAttemptTimeoutSeconds, startStepRequired, excludePermission,
+                    excludeNpcMetadata, spawnRadiusBlocks, deathQuitWindowSeconds, ignoredCommands,
+                    heatmapEnabled, heatmapSampleSeconds, defaultCellSize, defaultPresenceRadius,
+                    maxCellsPerWorldPerDay, trackKillHeatmap, blacklistWorlds, worldHeatRules,
+                    maintenanceEnabled, keepHeatDays, keepFunnelDays, keepQuitDays, keepFeatureDays,
+                    keepEconDays, keepSegmentDays, segmentsEnabled, economyEnabled, maxEconSourcesPerDay, paidEconSources,
+                    featuresEnabled, maxFeaturesPerDay, trackUnknownCommands, maxUnknownCommandsPerDay,
+                    trackPerNpcFeature, trackPerMenuFeature, trackQuitContext, hooksAutoDetect,
+                    hookToggles, tutorialEnabled, tutorialInclude, tutorialExclude,
+                    tutorialIncludeQuests, funnels, grafanaExportOnEnable, grafanaMysqlHost, grafanaHost,
+                    DatabaseConfig.DISABLED);
+        }
+        public CompiledConfig(
+                String serverId,
+                ZoneId timezone,
+                int flushSeconds,
+                int bufferMaxMinutes,
+                int reportCacheSeconds,
+                int minSample,
+                long timeCapSeconds,
+                long sessionAttemptTimeoutSeconds,
+                boolean startStepRequired,
+                String excludePermission,
+                boolean excludeNpcMetadata,
+                int spawnRadiusBlocks,
+                long deathQuitWindowSeconds,
+                Set<String> ignoredCommands,
+                boolean heatmapEnabled,
+                int heatmapSampleSeconds,
+                int defaultCellSize,
+                int defaultPresenceRadius,
+                int maxCellsPerWorldPerDay,
+                boolean trackKillHeatmap,
+                Set<String> blacklistWorlds,
+                Map<String, WorldHeatRule> worldHeatRules,
+                boolean maintenanceEnabled,
+                int keepHeatDays,
+                int keepFunnelDays,
+                int keepQuitDays,
+                int keepFeatureDays,
+                int keepEconDays,
+                boolean economyEnabled,
+                int maxEconSourcesPerDay,
+                Set<String> paidEconSources,
+                boolean featuresEnabled,
+                int maxFeaturesPerDay,
+                boolean trackUnknownCommands,
+                int maxUnknownCommandsPerDay,
+                boolean trackPerNpcFeature,
+                boolean trackPerMenuFeature,
+                boolean trackQuitContext,
+                boolean hooksAutoDetect,
+                Map<String, Boolean> hookToggles,
+                boolean tutorialEnabled,
+                List<String> tutorialInclude,
+                List<String> tutorialExclude,
+                boolean tutorialIncludeQuests,
+                Map<String, FunnelDef> funnels,
+                boolean grafanaExportOnEnable,
+                String grafanaMysqlHost,
+                String grafanaHost
+        ) {
+            this(serverId, timezone, flushSeconds, bufferMaxMinutes, reportCacheSeconds, minSample,
+                    timeCapSeconds, sessionAttemptTimeoutSeconds, startStepRequired, excludePermission,
+                    excludeNpcMetadata, spawnRadiusBlocks, deathQuitWindowSeconds, ignoredCommands,
+                    heatmapEnabled, heatmapSampleSeconds, defaultCellSize, defaultPresenceRadius,
+                    maxCellsPerWorldPerDay, trackKillHeatmap, blacklistWorlds, worldHeatRules,
+                    maintenanceEnabled, keepHeatDays, keepFunnelDays, keepQuitDays, keepFeatureDays,
+                    keepEconDays, 180, true, economyEnabled, maxEconSourcesPerDay, paidEconSources,
+                    featuresEnabled, maxFeaturesPerDay, trackUnknownCommands, maxUnknownCommandsPerDay,
+                    trackPerNpcFeature, trackPerMenuFeature, trackQuitContext, hooksAutoDetect,
+                    hookToggles, tutorialEnabled, tutorialInclude, tutorialExclude,
+                    tutorialIncludeQuests, funnels, grafanaExportOnEnable, grafanaMysqlHost, grafanaHost);
+        }
         public WorldHeatRule heatRuleFor(String worldName) {
             WorldHeatRule custom = worldHeatRules.get(worldName);
             return custom != null ? custom : new WorldHeatRule(defaultCellSize, defaultPresenceRadius);
@@ -92,6 +242,10 @@ public final class FunnelConfig {
 
         public String fullFeatureName(String featureKey) {
             return serverId + ":" + featureKey;
+        }
+
+        public String fullEconName(String sourceKey) {
+            return serverId + ":" + sourceKey;
         }
 
         public boolean isHookEnabled(String hookId) {
@@ -194,12 +348,31 @@ public final class FunnelConfig {
         int keepFunnelDays = clampInt(yaml.getInt("maintenance.keep-funnel-days", 365), 7, 3650, "config.yml > maintenance.keep-funnel-days", warnings);
         int keepQuitDays = clampInt(yaml.getInt("maintenance.keep-quit-days", 365), 7, 3650, "config.yml > maintenance.keep-quit-days", warnings);
         int keepFeatureDays = clampInt(yaml.getInt("maintenance.keep-feature-days", 180), 7, 3650, "config.yml > maintenance.keep-feature-days", warnings);
+        int keepEconDays = clampInt(yaml.getInt("maintenance.keep-econ-days", 180), 7, 3650, "config.yml > maintenance.keep-econ-days", warnings);
+        int keepSegmentDays = clampInt(yaml.getInt("maintenance.keep-segment-days", 180), 7, 3650, "config.yml > maintenance.keep-segment-days", warnings);
+        boolean segmentsEnabled = yaml.getBoolean("segments.enabled", true);
+
+        boolean economyEnabled = yaml.getBoolean("economy.enabled", true);
+        int maxEconSourcesPerDay = clampInt(yaml.getInt("economy.max-sources-per-day", 128), 16, 256, "config.yml > economy.max-sources-per-day", warnings);
+        Set<String> paidEconSources = new HashSet<>();
+        List<String> rawPaid = yaml.getStringList("economy.paid-sources");
+        if (rawPaid.isEmpty() && !yaml.contains("economy.paid-sources")) {
+            paidEconSources.addAll(List.of("topup:chuyenxu", "topup:banking", "topup:napthe"));
+        } else {
+            for (String s : rawPaid) {
+                if (s != null && !s.isBlank()) {
+                    paidEconSources.add(FeatureRegistry.sanitizeKey(s));
+                }
+            }
+        }
 
         boolean featuresEnabled = yaml.getBoolean("features.enabled", true);
         int maxFeaturesPerDay = clampInt(yaml.getInt("features.max-per-day", 64), 8, 256, "config.yml > features.max-per-day", warnings);
         boolean trackUnknownCommands = yaml.getBoolean("features.track-unknown-commands", true);
         int maxUnknownCommandsPerDay = clampInt(yaml.getInt("features.max-unknown-commands-per-day", 16), 0, 64, "config.yml > features.max-unknown-commands-per-day", warnings);
         boolean trackPerNpcFeature = yaml.getBoolean("features.track-per-npc", false);
+        boolean trackPerMenuFeature = yaml.getBoolean("features.track-per-menu", false);
+        boolean trackQuitContext = yaml.getBoolean("features.track-quit-context", true);
 
         boolean hooksAutoDetect = yaml.getBoolean("hooks.auto-detect", true);
         Map<String, Boolean> hookToggles = new HashMap<>();
@@ -222,6 +395,37 @@ public final class FunnelConfig {
         boolean grafanaExportOnEnable = yaml.getBoolean("grafana.export-on-enable", true);
         String grafanaMysqlHost = yaml.getString("grafana.mysql-host", "127.0.0.1");
         String grafanaHost = yaml.getString("grafana.grafana-host", "127.0.0.1");
+
+        boolean dbEnabled = yaml.getBoolean("database.enabled", false);
+        String dbHost = yaml.getString("database.host", "127.0.0.1");
+        int dbPort = clampInt(yaml.getInt("database.port", 3306), 1, 65535, "config.yml > database.port", warnings);
+        String dbName = yaml.getString("database.database", "ledat_funnel");
+        String dbUser = yaml.getString("database.username", "funnel_writer");
+        String dbPass = yaml.getString("database.password", "");
+        String dbPrefix = yaml.getString("database.table-prefix", "");
+        int dbPoolSize = clampInt(yaml.getInt("database.pool-size", 2), 1, 8, "config.yml > database.pool-size", warnings);
+        if (dbEnabled) {
+            if (dbHost == null || dbHost.isBlank()) {
+                errors.add("config.yml > database.host: required when database.enabled is true");
+            }
+            if (dbName == null || dbName.isBlank()) {
+                errors.add("config.yml > database.database: required when database.enabled is true");
+            }
+            if (dbUser == null || dbUser.isBlank()) {
+                errors.add("config.yml > database.username: required when database.enabled is true");
+            }
+        }
+        String cleanDbPrefix = dbPrefix == null ? "" : dbPrefix.trim().replaceAll("[^a-zA-Z0-9_]", "");
+        DatabaseConfig databaseCfg = new DatabaseConfig(
+                dbEnabled,
+                dbHost == null ? "127.0.0.1" : dbHost.trim(),
+                dbPort,
+                dbName == null ? "ledat_funnel" : dbName.trim(),
+                dbUser == null ? "funnel_writer" : dbUser.trim(),
+                dbPass == null ? "" : dbPass,
+                cleanDbPrefix,
+                dbPoolSize
+        );
 
         if (!errors.isEmpty()) {
             return new CompileResult(null, Collections.unmodifiableList(errors), Collections.unmodifiableList(warnings));
@@ -255,11 +459,19 @@ public final class FunnelConfig {
                 keepFunnelDays,
                 keepQuitDays,
                 keepFeatureDays,
+                keepEconDays,
+                keepSegmentDays,
+                segmentsEnabled,
+                economyEnabled,
+                maxEconSourcesPerDay,
+                Collections.unmodifiableSet(paidEconSources),
                 featuresEnabled,
                 maxFeaturesPerDay,
                 trackUnknownCommands,
                 maxUnknownCommandsPerDay,
                 trackPerNpcFeature,
+                trackPerMenuFeature,
+                trackQuitContext,
                 hooksAutoDetect,
                 Collections.unmodifiableMap(hookToggles),
                 tutorialEnabled,
@@ -269,7 +481,8 @@ public final class FunnelConfig {
                 Collections.unmodifiableMap(funnels),
                 grafanaExportOnEnable,
                 grafanaMysqlHost,
-                grafanaHost
+                grafanaHost,
+                databaseCfg
         );
         return new CompileResult(cfg, List.of(), Collections.unmodifiableList(warnings));
     }
@@ -373,7 +586,8 @@ public final class FunnelConfig {
                     continue;
                 }
                 String npcName = stepSec.getString("npc", "");
-                stepByIndex.put(stepNum, new StepDef(stepNum, stepName, trigger, world, commands, minutes, npcName));
+                String menuName = stepSec.getString("menu", "");
+                stepByIndex.put(stepNum, new StepDef(stepNum, stepName, trigger, world, commands, minutes, npcName, menuName));
             }
             if (firstJoinCount > 1) {
                 errors.add("config.yml > funnels." + key + ": at most one step may use trigger first-join");

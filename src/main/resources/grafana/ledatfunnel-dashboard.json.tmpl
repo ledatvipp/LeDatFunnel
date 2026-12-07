@@ -42,11 +42,11 @@
         {
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ROUND(COALESCE(100.0 * SUM(CASE WHEN c.day + 1 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.d1_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN c.day + 1 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.new_players ELSE 0 END), 0), 0), 1) AS D1, ROUND(COALESCE(100.0 * SUM(CASE WHEN c.day + 3 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.d3_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN c.day + 3 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.new_players ELSE 0 END), 0), 0), 1) AS D3, ROUND(COALESCE(100.0 * SUM(CASE WHEN c.day + 7 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.d7_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN c.day + 7 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.new_players ELSE 0 END), 0), 0), 1) AS D7 FROM {t_cohort_day} c JOIN {t_dict} d ON d.id = c.server_id AND d.kind = 1 WHERE ('$server' = '__ALL__' OR d.name = '$server') AND c.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400)",
+          "rawSql": "SELECT ROUND(COALESCE(100.0 * SUM(CASE WHEN c.day + 1 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.d1_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN c.day + 1 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.new_players ELSE 0 END), 0), 0), 1) AS D1, ROUND(COALESCE(100.0 * SUM(CASE WHEN c.day + 3 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.d3_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN c.day + 3 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.new_players ELSE 0 END), 0), 0), 1) AS D3, ROUND(COALESCE(100.0 * SUM(CASE WHEN c.day + 7 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.d7_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN c.day + 7 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.new_players ELSE 0 END), 0), 0), 1) AS D7, ROUND(COALESCE(100.0 * SUM(CASE WHEN c.day + 14 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.d14_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN c.day + 14 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.new_players ELSE 0 END), 0), 0), 1) AS D14, ROUND(COALESCE(100.0 * SUM(CASE WHEN c.day + 30 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.d30_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN c.day + 30 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN c.new_players ELSE 0 END), 0), 0), 1) AS D30 FROM {t_cohort_day} c JOIN {t_dict} d ON d.id = c.server_id AND d.kind = 1 WHERE ('$server' = '__ALL__' OR d.name = '$server') AND c.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400)",
           "refId": "A"
         }
       ],
-      "title": "D1 / D3 / D7 Retention (Mature Cohorts)",
+      "title": "D1 / D3 / D7 / D14 / D30 Retention (Mature Cohorts)",
       "type": "stat"
     },
     {
@@ -97,7 +97,7 @@
         {
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT f.step AS Step, COALESCE(NULLIF(SUBSTRING_INDEX(SUBSTRING_INDEX(d.meta, '|', f.step), '|', -1), ''), CONCAT('Step ', f.step)) AS Name, SUM(f.reached) AS Reached, SUM(f.quit_here) AS Quit_Here, ROUND(COALESCE(SUM(f.sum_secs) / NULLIF(SUM(f.timed), 0), 0), 1) AS Avg_Sec FROM {t_funnel_day} f JOIN {t_dict} d ON d.id = f.funnel_id WHERE f.funnel_id = $funnel AND f.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY f.step, d.meta ORDER BY f.step",
+          "rawSql": "SELECT f.step AS Step, COALESCE(NULLIF(SUBSTRING_INDEX(SUBSTRING_INDEX(d.meta, '|', f.step), '|', -1), ''), CONCAT('Step ', f.step)) AS Name, SUM(f.reached) AS Reached, SUM(f.quit_here) AS Quit_Here, ROUND(COALESCE(SUM(f.sum_secs) / NULLIF(SUM(f.timed), 0), 0), 1) AS Avg_Sec, ROUND(COALESCE(100.0 * SUM(f.fast_count) / NULLIF(SUM(f.fast_count + f.med_count + f.slow_count), 0), 0), 1) AS Fast_Pct, ROUND(COALESCE(100.0 * SUM(f.slow_count) / NULLIF(SUM(f.fast_count + f.med_count + f.slow_count), 0), 0), 1) AS Slow_Pct FROM {t_funnel_day} f JOIN {t_dict} d ON d.id = f.funnel_id WHERE f.funnel_id = $funnel AND f.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY f.step, d.meta ORDER BY f.step",
           "refId": "A"
         }
       ],
@@ -243,6 +243,65 @@
       ],
       "title": "Top Friction & Error Signals",
       "type": "table"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 43 },
+      "id": 105,
+      "title": "PlayerPoints Economy & Velocity",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 44 },
+      "id": 13,
+      "targets": [
+        {
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT FROM_UNIXTIME(e.day * 86400 - {tz}) AS time, SUM(CASE WHEN ed.flags = 0 THEN e.total_amount ELSE 0 END) AS Free_Earned, SUM(CASE WHEN ed.flags = 1 THEN e.total_amount ELSE 0 END) AS Paid_Topup, SUM(CASE WHEN ed.flags = 2 THEN e.total_amount ELSE 0 END) AS Spent, ROUND(SUM(CASE WHEN ed.flags = 0 THEN e.total_amount ELSE 0 END) / GREATEST(SUM(CASE WHEN ed.flags = 4 THEN e.total_amount ELSE 0 END) / 60.0, 1.0), 1) AS Free_PP_Per_Hour, ROUND(SUM(CASE WHEN ed.flags = 2 THEN e.total_amount ELSE 0 END) / GREATEST(SUM(CASE WHEN ed.flags = 4 THEN e.total_amount ELSE 0 END) / 60.0, 1.0), 1) AS Spend_PP_Per_Hour FROM {t_econ_day} e JOIN {t_dict} ed ON ed.id = e.source_id AND ed.kind = 5 JOIN {t_dict} sd ON sd.id = e.server_id AND sd.kind = 1 WHERE ('$server' = '__ALL__' OR sd.name = '$server') AND ($segment = -1 OR e.segment = $segment) AND e.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY e.day ORDER BY time ASC",
+          "refId": "A"
+        }
+      ],
+      "title": "Daily PlayerPoints Flow & Velocity (PP/h)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 44 },
+      "id": 14,
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE ed.flags WHEN 0 THEN 'Free Earn' WHEN 1 THEN 'Paid Topup' WHEN 2 THEN 'Spend Sink' WHEN 3 THEN 'P2P Transfer' ELSE 'Other' END AS Flow, COALESCE(NULLIF(ed.meta, ''), ed.name) AS Source, SUM(e.total_amount) AS Total_PP, SUM(e.tx_count) AS Transactions, SUM(e.unique_users) AS Daily_Users FROM {t_econ_day} e JOIN {t_dict} ed ON ed.id = e.source_id AND ed.kind = 5 JOIN {t_dict} sd ON sd.id = e.server_id AND sd.kind = 1 WHERE ('$server' = '__ALL__' OR sd.name = '$server') AND ($segment = -1 OR e.segment = $segment) AND ed.flags IN (0, 1, 2, 3) AND e.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY ed.flags, e.source_id, ed.name, ed.meta ORDER BY Total_PP DESC LIMIT 25",
+          "refId": "A"
+        }
+      ],
+      "title": "Top PlayerPoints Sources & Sinks",
+      "type": "table"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 52 },
+      "id": 106,
+      "title": "Roblox-Style Segment Comparison (Java/Bedrock, Payer, Referral, Discord, Streak)",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "mysql", "uid": "LeDatFunnel-MySQL" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 53 },
+      "id": 15,
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE s.dim WHEN 0 THEN 'Platform' WHEN 1 THEN 'Monetization' WHEN 2 THEN 'Acquisition' WHEN 3 THEN 'Discord' ELSE 'Check-In' END AS Dimension, s.bucket AS Bucket, SUM(s.active_users) AS Active_Users, SUM(s.new_users) AS New_Users, ROUND(COALESCE(SUM(s.playtime_mins) / NULLIF(SUM(s.sessions), 0), 0), 1) AS Avg_Session_Min, ROUND(COALESCE(100.0 * SUM(s.early_quits) / NULLIF(SUM(s.sessions), 0), 0), 1) AS Early_Quit_Pct, ROUND(COALESCE(100.0 * SUM(CASE WHEN s.day + 1 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN s.d1_returned ELSE 0 END) / NULLIF(SUM(CASE WHEN s.day + 1 <= FLOOR((UNIX_TIMESTAMP() + {tz}) / 86400) - 1 THEN s.new_users ELSE 0 END), 0), 0), 1) AS D1_Pct, ROUND(COALESCE(100.0 * SUM(s.payers) / NULLIF(SUM(s.active_users), 0), 0), 1) AS Payer_Conv_Pct FROM {t_segment_day} s JOIN {t_dict} sd ON sd.id = s.server_id AND sd.kind = 1 WHERE ('$server' = '__ALL__' OR sd.name = '$server') AND s.day BETWEEN FLOOR(($__unixEpochFrom() + {tz}) / 86400) AND FLOOR(($__unixEpochTo() + {tz}) / 86400) GROUP BY s.dim, s.bucket ORDER BY s.dim, s.bucket",
+          "refId": "A"
+        }
+      ],
+      "title": "Segment Retention, Session Length & Payer Conversion",
+      "type": "table"
     }
   ],
   "refresh": "1m",
@@ -308,6 +367,6 @@
   },
   "time": { "from": "now-7d", "to": "now" },
   "title": "LeDatFunnel Diagnostics",
-  "uid": "ledatfunnel-v4",
+  "uid": "ledatfunnel-v6",
   "version": 1
 }

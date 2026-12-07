@@ -6,6 +6,7 @@ import com.ledat.funnel.core.FunnelConfig.CompiledConfig;
 import com.ledat.funnel.core.FunnelRules;
 import com.ledat.funnel.core.HeatmapMath;
 import com.ledat.funnel.core.InsightRules;
+import com.ledat.funnel.core.PlayerPdcCodec;
 import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.gui.FunnelMenus;
 import com.ledat.funnel.hook.HookManager;
@@ -13,6 +14,8 @@ import com.ledat.funnel.model.ChurnReport;
 import com.ledat.funnel.model.CohortReport;
 import com.ledat.funnel.model.DebugSnapshot;
 import com.ledat.funnel.model.DurationBucket;
+import com.ledat.funnel.model.EconEntry;
+import com.ledat.funnel.model.EconReport;
 import com.ledat.funnel.model.FeatureEntry;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.Filter;
@@ -23,6 +26,9 @@ import com.ledat.funnel.model.HookStatus;
 import com.ledat.funnel.model.Insight;
 import com.ledat.funnel.model.PlayerSegment;
 import com.ledat.funnel.model.QuitReasonCode;
+import com.ledat.funnel.model.SegmentDimension;
+import com.ledat.funnel.model.SegmentEntry;
+import com.ledat.funnel.model.SegmentReport;
 import com.ledat.funnel.model.StepReport;
 import com.ledat.funnel.service.FlushService;
 import com.ledat.funnel.service.GrafanaExporter;
@@ -128,11 +134,40 @@ public final class FunnelCommand {
                         .suggestions("range", ctx -> List.of("7d", "30d", "90d"))
                         .suggestions("kind", ctx -> List.of("adoption", "friction"))
                         .executor(this::handleFeatures))
+                .subCommand("economy", sub -> sub
+                        .permission("ledatfunnel.view")
+                        .rateLimit(4, Duration.ofSeconds(2))
+                        .optionalWordArgument("range")
+                        .optionalWordArgument("flow")
+                        .minArgs(0).maxArgs(2)
+                        .suggestions("range", ctx -> List.of("7d", "30d", "90d"))
+                        .suggestions("flow", ctx -> List.of("all", "free", "paid", "spend"))
+                        .executor(this::handleEconomy))
+                .subCommand("segments", sub -> sub
+                        .permission("ledatfunnel.view")
+                        .rateLimit(4, Duration.ofSeconds(2))
+                        .optionalWordArgument("range")
+                        .optionalWordArgument("dim")
+                        .minArgs(0).maxArgs(2)
+                        .suggestions("range", ctx -> List.of("7d", "30d", "90d"))
+                        .suggestions("dim", ctx -> List.of("platform", "monetization", "acquisition", "discord", "checkin"))
+                        .executor(this::handleSegments))
                 .subCommand("hooks", sub -> sub
                         .permission("ledatfunnel.admin")
                         .rateLimit(4, Duration.ofSeconds(2))
-                        .exactArgs(0)
+                        .optionalWordArgument("mode")
+                        .minArgs(0).maxArgs(1)
+                        .suggestions("mode", ctx -> List.of("all"))
                         .executor(this::handleHooks))
+                .subCommand("pdc", sub -> sub
+                        .permission("ledatfunnel.admin")
+                        .rateLimit(4, Duration.ofSeconds(2))
+                        .wordArgument("action")
+                        .optionalWordArgument("target")
+                        .minArgs(1).maxArgs(2)
+                        .suggestions("action", ctx -> List.of("info", "reset", "migrate"))
+                        .suggestions("target", ctx -> Bukkit.getOnlinePlayers().stream().map(Player::getName).toList())
+                        .executor(this::handlePdc))
                 .subCommand("heatmap", sub -> sub
                         .permission("ledatfunnel.view")
                         .rateLimit(4, Duration.ofSeconds(2))
@@ -225,7 +260,9 @@ public final class FunnelCommand {
                                 "from_prev", InsightRules.formatPct(step.fromPrevPct()),
                                 "lost", String.valueOf(step.lost()),
                                 "quit_here", String.valueOf(step.quitHere()),
-                                "avg_time", step.avgSeconds() > 0 ? InsightRules.formatDuration(step.avgSeconds()) : "-"
+                                "avg_time", step.avgSeconds() > 0 ? InsightRules.formatDuration(step.avgSeconds()) : "-",
+                                "fast_pct", InsightRules.formatPct(step.fastPct()),
+                                "slow_pct", InsightRules.formatPct(step.slowPct())
                         ));
                     }
                 }));
@@ -278,7 +315,9 @@ public final class FunnelCommand {
                             "new_players", String.valueOf(c.newPlayers()),
                             "d1", InsightRules.formatPct(c.d1Pct()),
                             "d3", InsightRules.formatPct(c.d3Pct()),
-                            "d7", InsightRules.formatPct(c.d7Pct())
+                            "d7", InsightRules.formatPct(c.d7Pct()),
+                            "d14", InsightRules.formatPct(c.d14Pct()),
+                            "d30", InsightRules.formatPct(c.d30Pct())
                     ));
                     send(sender, "churn.first-five", Map.of(
                             "moved", InsightRules.formatPct(c.m5MovedPct()),
@@ -415,6 +454,8 @@ public final class FunnelCommand {
                 Map.entry("quit_keys", String.valueOf(snap.quitKeys())),
                 Map.entry("heat_keys", String.valueOf(snap.heatKeys())),
                 Map.entry("feature_keys", String.valueOf(snap.featureKeys())),
+                Map.entry("econ_keys", String.valueOf(snap.econKeys())),
+                Map.entry("segment_keys", String.valueOf(snap.segmentKeys())),
                 Map.entry("active_hooks", String.valueOf(snap.activeHooks())),
                 Map.entry("last_flush", lastFlushStr),
                 Map.entry("last_duration", String.valueOf(snap.lastFlushDurationMs())),
@@ -469,8 +510,127 @@ public final class FunnelCommand {
                 }));
     }
 
+    private void handleEconomy(CommandContext ctx) {
+        CommandSender sender = ctx.sender();
+        int rangeDays = parseRange(ctx.arg(0, "7d"), 7, 30, 90);
+        if (rangeDays < 0) {
+            send(sender, "stats.invalid-range", Map.of());
+            return;
+        }
+        String flow = ctx.arg(1, "all").trim().toLowerCase(Locale.ROOT);
+        if (!List.of("all", "free", "paid", "spend").contains(flow)) {
+            send(sender, "economy.invalid-flow", Map.of());
+            return;
+        }
+        CompiledConfig cfg = tracking.config();
+        Filter filter = new Filter(rangeDays, cfg.serverId(), PlayerSegment.ALL);
+        reports.loadEconomy(filter).whenComplete((report, error) ->
+                platform.scheduler().scoped(plugin).runSender(sender, () -> {
+                    if (error != null || report == null) {
+                        send(sender, "report.failed", Map.of());
+                        return;
+                    }
+                    if (report.totalFreeEarned() == 0 && report.totalPaidEarned() == 0
+                            && report.totalSpent() == 0 && report.activePlayerMinutes() == 0) {
+                        send(sender, "economy.no-data", Map.of());
+                        return;
+                    }
+                    send(sender, "economy.header", Map.of("range", rangeDays + "d", "server", cfg.serverId()));
+                    send(sender, "economy.velocity", Map.of(
+                            "free_rate", String.format(Locale.ROOT, "%.1f", report.freeEarnPerHour()),
+                            "paid_rate", String.format(Locale.ROOT, "%.1f", report.paidEarnPerHour()),
+                            "spend_rate", String.format(Locale.ROOT, "%.1f", report.spendPerHour()),
+                            "sink_pct", InsightRules.formatPct(report.sinkRatioPct()),
+                            "hours", String.format(Locale.ROOT, "%.1f", report.activePlayerMinutes() / 60.0)
+                    ));
+                    send(sender, "economy.totals", Map.of(
+                            "free", String.valueOf(report.totalFreeEarned()),
+                            "paid", String.valueOf(report.totalPaidEarned()),
+                            "spend", String.valueOf(report.totalSpent()),
+                            "p2p", String.valueOf(report.totalP2p())
+                    ));
+                    if ("all".equals(flow) || "free".equals(flow)) {
+                        sendEconList(sender, "economy.section-free", report.topFreeSources());
+                    }
+                    if ("all".equals(flow) || "paid".equals(flow)) {
+                        sendEconList(sender, "economy.section-paid", report.topPaidSources());
+                    }
+                    if ("all".equals(flow) || "spend".equals(flow)) {
+                        sendEconList(sender, "economy.section-spend", report.topSinks());
+                    }
+                }));
+    }
+
+    private void sendEconList(CommandSender sender, String titleKey, List<EconEntry> entries) {
+        if (entries.isEmpty()) {
+            return;
+        }
+        send(sender, titleKey, Map.of());
+        int rank = 1;
+        for (EconEntry e : entries.stream().limit(6).toList()) {
+            send(sender, "economy.line", Map.of(
+                    "rank", String.valueOf(rank++),
+                    "name", e.displayName(),
+                    "amount", String.valueOf(e.totalAmount()),
+                    "tx", String.valueOf(e.txCount()),
+                    "unique", String.valueOf(e.uniqueUsers()),
+                    "pct", InsightRules.formatPct(e.sharePct())
+            ));
+        }
+    }
+
+    private void handleSegments(CommandContext ctx) {
+        CommandSender sender = ctx.sender();
+        int rangeDays = parseRange(ctx.arg(0, "7d"), 7, 30, 90);
+        if (rangeDays < 0) {
+            send(sender, "stats.invalid-range", Map.of());
+            return;
+        }
+        SegmentDimension dim = SegmentDimension.fromCli(ctx.arg(1, "platform"));
+        if (dim == null) {
+            send(sender, "segments.invalid-dim", Map.of());
+            return;
+        }
+        CompiledConfig cfg = tracking.config();
+        Filter filter = new Filter(rangeDays, cfg.serverId(), PlayerSegment.ALL);
+        reports.loadSegments(filter, dim).whenComplete((report, error) ->
+                platform.scheduler().scoped(plugin).runSender(sender, () -> {
+                    if (error != null || report == null) {
+                        send(sender, "report.failed", Map.of());
+                        return;
+                    }
+                    boolean hasData = report.entries().stream().anyMatch(e -> e.activeUsers() > 0 || e.sessions() > 0);
+                    if (!hasData) {
+                        send(sender, "segments.no-data", Map.of());
+                        return;
+                    }
+                    String locale = platform.languages().resolveLocale(sender);
+                    String dimLabel = platform.languages().plain(plugin, locale, dim.langKey(), Map.of());
+                    send(sender, "segments.header", Map.of(
+                            "dim", dimLabel,
+                            "range", rangeDays + "d",
+                            "server", cfg.serverId(),
+                            "insight", resolveInsightText(locale, report.insight())
+                    ));
+                    for (SegmentEntry e : report.entries()) {
+                        String bucketLabel = platform.languages().plain(plugin, locale, dim.bucketLangKey(e.bucket()), Map.of());
+                        send(sender, "segments.line", Map.ofEntries(
+                                Map.entry("bucket", bucketLabel),
+                                Map.entry("active", String.valueOf(e.activeUsers())),
+                                Map.entry("new_users", String.valueOf(e.newUsers())),
+                                Map.entry("avg_mins", String.format(Locale.ROOT, "%.1f", e.avgSessionMinutes())),
+                                Map.entry("early_pct", InsightRules.formatPct(e.earlyQuitPct())),
+                                Map.entry("d1", InsightRules.formatPct(e.d1Pct())),
+                                Map.entry("d7", InsightRules.formatPct(e.d7Pct())),
+                                Map.entry("payer_pct", InsightRules.formatPct(e.payerConversionPct()))
+                        ));
+                    }
+                }));
+    }
+
     private void handleHooks(CommandContext ctx) {
         CommandSender sender = ctx.sender();
+        boolean showAll = "all".equalsIgnoreCase(ctx.arg(0, ""));
         List<HookStatus> statuses = hookManager != null ? hookManager.statuses() : List.of();
         long activeCount = statuses.stream().filter(s -> s.state() == HookStatus.State.ACTIVE).count();
         send(sender, "hooks.header", Map.of(
@@ -479,6 +639,9 @@ public final class FunnelCommand {
         ));
         String locale = platform.languages().resolveLocale(sender);
         for (HookStatus st : statuses) {
+            if (!showAll && st.state() == HookStatus.State.NOT_INSTALLED) {
+                continue;
+            }
             String key = switch (st.state()) {
                 case ACTIVE -> "hooks.line-active";
                 case DISABLED_CONFIG -> "hooks.line-disabled";
@@ -521,6 +684,75 @@ public final class FunnelCommand {
         if (sender instanceof Player p) {
             SoundPalette.CONFIRM.play(platform, plugin, p);
         }
+    }
+
+    private void handlePdc(CommandContext ctx) {
+        CommandSender sender = ctx.sender();
+        String action = ctx.arg(0).toLowerCase(Locale.ROOT);
+        if ("migrate".equals(action)) {
+            int migrated = tracking.migrateOnlinePdc();
+            send(sender, "pdc.migrated", Map.of(
+                    "count", String.valueOf(migrated),
+                    "version", String.valueOf(PlayerPdcCodec.VERSION)
+            ));
+            if (sender instanceof Player p) {
+                SoundPalette.CONFIRM.play(platform, plugin, p);
+            }
+            return;
+        }
+        if (!"info".equals(action) && !"reset".equals(action)) {
+            send(sender, "pdc.invalid-action", Map.of());
+            return;
+        }
+        String targetName = ctx.arg(1, "");
+        Player target = targetName.isBlank()
+                ? (sender instanceof Player p ? p : null)
+                : Bukkit.getPlayerExact(targetName);
+        if (target == null) {
+            if (targetName.isBlank()) {
+                send(sender, "command.player-only", Map.of());
+            } else {
+                send(sender, "command.step.player-not-found", Map.of("player", targetName));
+            }
+            return;
+        }
+        if ("reset".equals(action)) {
+            tracking.resetPlayerPdc(target);
+            send(sender, "pdc.reset-success", Map.of("player", target.getName()));
+            if (sender instanceof Player p) {
+                SoundPalette.CONFIRM.play(platform, plugin, p);
+            }
+            return;
+        }
+        TrackingService.PdcInspectSnapshot snap = tracking.inspectPlayerPdc(target);
+        if (snap == null) {
+            send(sender, "pdc.empty", Map.of("player", target.getName()));
+            return;
+        }
+        List<String> flags = new ArrayList<>();
+        if ((snap.profileFlags() & PlayerPdcCodec.BIT_BEDROCK) != 0) flags.add("Bedrock");
+        if ((snap.profileFlags() & PlayerPdcCodec.BIT_PAYER) != 0) flags.add("Payer");
+        if ((snap.profileFlags() & PlayerPdcCodec.BIT_REPEAT_PAYER) != 0) flags.add("RepeatPayer");
+        if ((snap.profileFlags() & PlayerPdcCodec.BIT_DISCORD_LINKED) != 0) flags.add("Discord");
+        if ((snap.profileFlags() & PlayerPdcCodec.BIT_TUTORIAL_DONE) != 0) flags.add("TutorialDone");
+        if ((snap.profileFlags() & PlayerPdcCodec.BIT_VIP_RANK) != 0) flags.add("VIPRank");
+        if ((snap.profileFlags() & PlayerPdcCodec.BIT_DUNGEON_PLAYER) != 0) flags.add("Dungeon");
+        if ((snap.profileFlags() & PlayerPdcCodec.BIT_PVP_PLAYER) != 0) flags.add("PvP");
+        if ((snap.profileFlags() & PlayerPdcCodec.BIT_RESURRECTED) != 0) flags.add("Resurrected7d");
+
+        sendList(sender, "pdc.info", Map.ofEntries(
+                Map.entry("player", snap.playerName()),
+                Map.entry("version", String.valueOf(snap.version())),
+                Map.entry("bytes", String.valueOf(snap.byteSize())),
+                Map.entry("first_day", snap.firstDay() == PlayerPdcCodec.LEGACY_VETERAN_DAY ? "veteran(-1)" : String.valueOf(snap.firstDay())),
+                Map.entry("sessions", String.valueOf(snap.totalSessions())),
+                Map.entry("playtime", String.valueOf(snap.totalPlaytimeMins())),
+                Map.entry("streak", String.valueOf(snap.playStreak())),
+                Map.entry("ret_mask", Integer.toBinaryString(snap.retentionMask())),
+                Map.entry("flags", flags.isEmpty() ? "none" : String.join(", ", flags)),
+                Map.entry("funnels", snap.funnelSummaries().isEmpty() ? "none" : String.join(" | ", snap.funnelSummaries())),
+                Map.entry("state", (snap.corrupted() ? "CORRUPTED" : (snap.dirty() ? "dirty" : "clean")))
+        ));
     }
 
     private void handleGrafana(CommandContext ctx) {

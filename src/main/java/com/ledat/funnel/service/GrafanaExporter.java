@@ -86,16 +86,18 @@ public final class GrafanaExporter {
     public Map<String, String> buildVariables() {
         CompiledConfig cfg = configSupplier.get();
         int tzOffsetSec = cfg.timezone().getRules().getOffset(Instant.now()).getTotalSeconds();
-        return Map.of(
-                "t_dict", repository.tableDict(),
-                "t_funnel_day", repository.tableFunnelDay(),
-                "t_cohort_day", repository.tableCohortDay(),
-                "t_quit_day", repository.tableQuitDay(),
-                "t_heat", repository.tableHeat(),
-                "t_feature_day", repository.tableFeatureDay(),
-                "tz", String.valueOf(tzOffsetSec),
-                "mysql_host", sanitizeHost(cfg.grafanaMysqlHost()),
-                "grafana_host", sanitizeHost(cfg.grafanaHost())
+        return Map.ofEntries(
+                Map.entry("t_dict", repository.tableDict()),
+                Map.entry("t_funnel_day", repository.tableFunnelDay()),
+                Map.entry("t_cohort_day", repository.tableCohortDay()),
+                Map.entry("t_quit_day", repository.tableQuitDay()),
+                Map.entry("t_heat", repository.tableHeat()),
+                Map.entry("t_feature_day", repository.tableFeatureDay()),
+                Map.entry("t_econ_day", repository.tableEconDay()),
+                Map.entry("t_segment_day", repository.tableSegmentDay()),
+                Map.entry("tz", String.valueOf(tzOffsetSec)),
+                Map.entry("mysql_host", sanitizeHost(cfg.grafanaMysqlHost())),
+                Map.entry("grafana_host", sanitizeHost(cfg.grafanaHost()))
         );
     }
 

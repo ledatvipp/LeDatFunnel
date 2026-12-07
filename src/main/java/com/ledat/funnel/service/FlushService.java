@@ -7,11 +7,13 @@ import com.ledat.funnel.model.FunnelDef;
 import com.ledat.funnel.storage.FunnelRepository;
 import com.ledat.funnel.storage.FunnelRepository.CohortBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.DictEntry;
+import com.ledat.funnel.storage.FunnelRepository.EconBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.FeatureBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.FunnelBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.HeatBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.QuitBatchItem;
 import com.ledat.funnel.storage.FunnelRepository.ResolvedBatch;
+import com.ledat.funnel.storage.FunnelRepository.SegmentBatchItem;
 import org.bukkit.plugin.Plugin;
 
 import java.time.Instant;
@@ -38,6 +40,7 @@ public final class FlushService {
     private final ConcurrentHashMap<String, Integer> funnelIds = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Integer> worldIds = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Integer> featureIds = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Integer> econIds = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, DictEntry> dictCache = new ConcurrentHashMap<>();
 
     private final AtomicBoolean inFlight = new AtomicBoolean(false);
@@ -47,6 +50,7 @@ public final class FlushService {
     private final AtomicLong lastFlushEpochSec = new AtomicLong(0L);
     private final AtomicLong lastFlushDurationMs = new AtomicLong(0L);
     private final AtomicLong lastErrorWarnEpochSec = new AtomicLong(0L);
+    private final AtomicLong nextRetryEpochSec = new AtomicLong(0L);
     private volatile String lastError = "";
 
     public FlushService(Plugin plugin, TrackingService tracking, FunnelRepository repository) {
@@ -85,17 +89,43 @@ public final class FlushService {
         return CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new));
     }
 
+    public CompletableFuture<Void> registerWorldMapMetadata(List<WorldMapScanner.DictUpsert> entries) {
+        if (!dictReady.get() || entries == null || entries.isEmpty()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        List<CompletableFuture<?>> futures = new ArrayList<>(entries.size());
+        for (WorldMapScanner.DictUpsert u : entries) {
+            futures.add(ensureDict(u.kind(), u.name(), u.flags(), u.meta()));
+        }
+        return CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new));
+    }
+
     public CompletableFuture<Void> flushNow() {
-        if (!dictReady.get()) {
+        long nowEpoch = Instant.now().getEpochSecond();
+        if (consecutiveFailures.get() > 0 && nowEpoch < nextRetryEpochSec.get()) {
             return CompletableFuture.completedFuture(null);
         }
         if (!inFlight.compareAndSet(false, true)) {
             return CompletableFuture.completedFuture(null);
         }
+        if (!dictReady.get()) {
+            return initDictionary().handle((ignored, error) -> {
+                if (error != null) {
+                    recordFailure(error);
+                } else if (dictReady.get()) {
+                    consecutiveFailures.set(0);
+                    firstFailureEpochSec.set(0L);
+                    nextRetryEpochSec.set(0L);
+                    lastError = "";
+                }
+                inFlight.set(false);
+                return null;
+            });
+        }
         Counters.Snapshot snapshot = tracking.counters().drain();
         if (snapshot.isEmpty()) {
             inFlight.set(false);
-            lastFlushEpochSec.set(Instant.now().getEpochSecond());
+            lastFlushEpochSec.set(nowEpoch);
             lastFlushDurationMs.set(0L);
             return CompletableFuture.completedFuture(null);
         }
@@ -112,6 +142,7 @@ public final class FlushService {
                     } else {
                         consecutiveFailures.set(0);
                         firstFailureEpochSec.set(0L);
+                        nextRetryEpochSec.set(0L);
                         lastError = "";
                         lastFlushEpochSec.set(Instant.now().getEpochSecond());
                         lastFlushDurationMs.set(System.currentTimeMillis() - startedMs);
@@ -137,6 +168,10 @@ public final class FlushService {
         return featureIds.get(fullName);
     }
 
+    public Integer econId(String fullName) {
+        return econIds.get(fullName);
+    }
+
     public List<DictEntry> cachedDictEntries(int kind) {
         List<DictEntry> out = new ArrayList<>();
         for (DictEntry entry : dictCache.values()) {
@@ -157,6 +192,8 @@ public final class FlushService {
                 c.quitKeyCount(),
                 c.heatKeyCount(),
                 c.featureKeyCount(),
+                c.econKeyCount(),
+                c.segmentKeyCount(),
                 tracking.activeHookCount(),
                 lastFlushEpochSec.get(),
                 lastFlushDurationMs.get(),
@@ -205,6 +242,20 @@ public final class FlushService {
                 pending.add(ensureDict(FunnelRepository.KIND_FEATURE, k.featureFullName(), k.kind(), label));
             }
         }
+        for (Counters.EconDayKey k : snapshot.econs().keySet()) {
+            if (!serverIds.containsKey(k.serverId())) {
+                pending.add(ensureDict(FunnelRepository.KIND_SERVER, k.serverId(), 0, ""));
+            }
+            if (!econIds.containsKey(k.sourceFullName())) {
+                String label = tracking.econDisplayName(k.sourceFullName());
+                pending.add(ensureDict(FunnelRepository.KIND_ECON, k.sourceFullName(), k.kind(), label));
+            }
+        }
+        for (Counters.SegmentDayKey k : snapshot.segments().keySet()) {
+            if (!serverIds.containsKey(k.serverId())) {
+                pending.add(ensureDict(FunnelRepository.KIND_SERVER, k.serverId(), 0, ""));
+            }
+        }
         return pending.isEmpty()
                 ? CompletableFuture.completedFuture(null)
                 : CompletableFuture.allOf(pending.toArray(CompletableFuture[]::new));
@@ -224,6 +275,7 @@ public final class FlushService {
             case FunnelRepository.KIND_FUNNEL -> funnelIds.put(entry.name(), entry.id());
             case FunnelRepository.KIND_WORLD -> worldIds.put(entry.name(), entry.id());
             case FunnelRepository.KIND_FEATURE -> featureIds.put(entry.name(), entry.id());
+            case FunnelRepository.KIND_ECON -> econIds.put(entry.name(), entry.id());
             default -> { }
         }
     }
@@ -268,7 +320,24 @@ public final class FlushService {
                 features.add(new FeatureBatchItem(sid, k.day(), fid, k.segment(), e.getValue()));
             }
         }
-        return new ResolvedBatch(funnels, cohorts, quits, heats, features);
+        List<EconBatchItem> econs = new ArrayList<>(snapshot.econs().size());
+        for (Map.Entry<Counters.EconDayKey, Counters.EconDelta> e : snapshot.econs().entrySet()) {
+            Counters.EconDayKey k = e.getKey();
+            Integer sid = serverIds.get(k.serverId());
+            Integer eid = econIds.get(k.sourceFullName());
+            if (sid != null && eid != null) {
+                econs.add(new EconBatchItem(sid, k.day(), eid, k.segment(), e.getValue()));
+            }
+        }
+        List<SegmentBatchItem> segments = new ArrayList<>(snapshot.segments().size());
+        for (Map.Entry<Counters.SegmentDayKey, Counters.SegmentDelta> e : snapshot.segments().entrySet()) {
+            Counters.SegmentDayKey k = e.getKey();
+            Integer sid = serverIds.get(k.serverId());
+            if (sid != null) {
+                segments.add(new SegmentBatchItem(sid, k.day(), k.dim(), k.bucket(), e.getValue()));
+            }
+        }
+        return new ResolvedBatch(funnels, cohorts, quits, heats, features, econs, segments);
     }
 
     private void handleFlushFailure(Counters.Snapshot snapshot, Throwable error) {
@@ -285,14 +354,16 @@ public final class FlushService {
     }
 
     private void recordFailure(Throwable error) {
-        consecutiveFailures.incrementAndGet();
+        int failures = consecutiveFailures.incrementAndGet();
+        long now = Instant.now().getEpochSecond();
+        long backoffSec = Math.min(120L, 15L << Math.min(3, Math.max(0, failures - 1)));
+        nextRetryEpochSec.set(now + backoffSec);
         Throwable root = error.getCause() != null ? error.getCause() : error;
         String msg = root.getMessage() != null ? root.getMessage() : root.getClass().getSimpleName();
         lastError = msg;
-        long now = Instant.now().getEpochSecond();
         long prev = lastErrorWarnEpochSec.get();
         if (now - prev >= 30L && lastErrorWarnEpochSec.compareAndSet(prev, now)) {
-            plugin.getLogger().warning("Flush to database failed: " + msg);
+            plugin.getLogger().warning("Flush to database failed (retry in " + backoffSec + "s): " + msg);
         }
     }
 

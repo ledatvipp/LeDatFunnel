@@ -38,6 +38,21 @@ public interface PluginHook {
     }
 
     /**
+     * Optional quit-time inspection invoked before {@code TrackingService} finalizes the session.
+     */
+    default void onPlayerQuit(Player player, HookContext ctx) {
+        if (player != null) {
+            onPlayerQuit(player.getUniqueId());
+        }
+    }
+
+    /**
+     * Optional resource cleanup on plugin disable or reload.
+     */
+    default void uninstall() {
+    }
+
+    /**
      * Total observed events or state transitions recorded by this hook since enable.
      */
     default long triggerCount() {

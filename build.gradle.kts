@@ -15,10 +15,12 @@ val turtleTutorialApiJar: String = (findProperty("turtleTutorialApiJar") as Stri
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
+    compileOnly("com.zaxxer:HikariCP:5.1.0")
     compileOnly(files(ledatApiJar))   // KHÔNG shade: LeDatPlatform cung cấp lúc runtime
     compileOnly(files(turtleTutorialApiJar))
 
     testImplementation("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
+    testImplementation("com.zaxxer:HikariCP:5.1.0")
     testImplementation(files(ledatApiJar))
     testImplementation(files(turtleTutorialApiJar))
     testImplementation("org.xerial:sqlite-jdbc:3.47.1.0")
