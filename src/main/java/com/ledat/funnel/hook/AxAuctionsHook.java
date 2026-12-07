@@ -1,9 +1,11 @@
 package com.ledat.funnel.hook;
 
+import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.HookStatus;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
 import org.bukkit.plugin.Plugin;
 
 import java.lang.invoke.MethodHandle;
@@ -44,10 +46,39 @@ public final class AxAuctionsHook implements PluginHook {
                 "com.artillexstudios.axauctions.api.events.AxAuctionsSellEvent", "auctions:sell")) {
             wired++;
         }
+        if (wirePreSellBlocked(ctx, bridge, cl)) {
+            wired++;
+        }
 
         return wired > 0
                 ? new HookStatus(id(), pluginName(), HookStatus.State.ACTIVE, wired + " auction events", 0L)
                 : new HookStatus(id(), pluginName(), HookStatus.State.FAILED, "no AxAuctions events wired", 0L);
+    }
+
+    private boolean wirePreSellBlocked(HookContext ctx, DynamicEventBridge bridge, ClassLoader cl) {
+        String eventFqn = "com.artillexstudios.axauctions.api.events.AxAuctionsPreSellEvent";
+        Class<?> evClass = DynamicEventBridge.loadClass(cl, eventFqn);
+        MethodHandle getPlayer = DynamicEventBridge.findVirtual(evClass, "getPlayer", Player.class);
+        if (getPlayer == null) {
+            return false;
+        }
+        // Must receive cancelled events so policy blockers like BM-AuctionPolicy are detected.
+        return bridge.registerEvent(id(), cl, eventFqn, false, ev -> {
+            if (!(ev instanceof Cancellable c) || !c.isCancelled()) {
+                return;
+            }
+            try {
+                Player player = (Player) getPlayer.invoke(ev);
+                ctx.runOnPlayerMain(player, p -> {
+                    ctx.tracking().setPlayerContext(p, "auction:restricted");
+                    ctx.tracking().recordFeature(p, "friction:auction_restricted_item", FeatureKind.FRICTION,
+                            FeatureRegistry.defaultDisplayName("friction:auction_restricted_item"));
+                    triggers.incrementAndGet();
+                });
+            } catch (Throwable t) {
+                bridge.warnThrottled(id(), t);
+            }
+        });
     }
 
     private boolean wirePlayerEvent(

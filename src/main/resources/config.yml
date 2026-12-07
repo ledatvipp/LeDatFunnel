@@ -160,6 +160,10 @@ hooks:
   gen-core: true
   turtle-trade: true
   ledat-mmoupgrade: true
+  boxmine-suite: true
+  turtle-koth: true
+  turtle-pet: true
+  turtle-suite: true
 
 turtle-tutorial:
   enabled: true

@@ -1,5 +1,6 @@
 package com.ledat.funnel.hook;
 
+import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.FunnelDef;
 import com.ledat.funnel.model.FunnelMode;
@@ -104,6 +105,24 @@ public final class SuperiorSkyblockHook implements PluginHook {
                     ctx.tracking().recordStep(p, FUNNEL_KEY, 4, def);
                     ctx.tracking().recordFeature(p, "skyblock_mission", FeatureKind.ADOPTION, "Nhiệm vụ đảo Skyblock");
                     ctx.tracking().markEngaged(p);
+                    triggers.incrementAndGet();
+                })) {
+            wired++;
+        }
+        if (wireIslandEvent(ctx, bridge, cl, superiorPlayerClass, asPlayer,
+                "com.bgsoftware.superiorskyblock.api.events.IslandDisbandEvent", p -> {
+                    ctx.tracking().setPlayerContext(p, "ssb:disband");
+                    ctx.tracking().recordFeature(p, "friction:ssb_island_disband", FeatureKind.FRICTION,
+                            FeatureRegistry.defaultDisplayName("friction:ssb_island_disband"));
+                    triggers.incrementAndGet();
+                })) {
+            wired++;
+        }
+        if (wireIslandEvent(ctx, bridge, cl, superiorPlayerClass, asPlayer,
+                "com.bgsoftware.superiorskyblock.api.events.IslandWorldResetEvent", p -> {
+                    ctx.tracking().setPlayerContext(p, "ssb:reset");
+                    ctx.tracking().recordFeature(p, "friction:ssb_island_reset", FeatureKind.FRICTION,
+                            FeatureRegistry.defaultDisplayName("friction:ssb_island_reset"));
                     triggers.incrementAndGet();
                 })) {
             wired++;

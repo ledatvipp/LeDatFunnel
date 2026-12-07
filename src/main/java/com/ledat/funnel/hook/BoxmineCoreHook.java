@@ -1,5 +1,6 @@
 package com.ledat.funnel.hook;
 
+import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.HookStatus;
 import org.bukkit.Bukkit;
@@ -7,14 +8,21 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
 import java.lang.invoke.MethodHandle;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Hooks {@code BoxmineCore} gameplay milestones (custom ore mining, pet capture, electric blocks).
+ * Hooks {@code BoxmineCore} gameplay milestones (custom ore mining, pet capture, electric blocks, rebirth RAM polling).
  */
 public final class BoxmineCoreHook implements PluginHook {
 
     private final AtomicLong triggers = new AtomicLong();
+    private final ConcurrentHashMap<UUID, Integer> lastRebirths = new ConcurrentHashMap<>();
+
+    private Object progressManager;
+    private MethodHandle isLoadedMethod;
+    private MethodHandle rebirthsMethod;
 
     @Override
     public String id() {
@@ -49,9 +57,58 @@ public final class BoxmineCoreHook implements PluginHook {
             wired++;
         }
 
+        MethodHandle getPm = DynamicEventBridge.findVirtual(
+                target.getClass(), "getProgressManager",
+                DynamicEventBridge.loadClass(cl, "dev.duxg.boxminecore.manager.ProgressManager"));
+        if (getPm != null) {
+            try {
+                Object pm = getPm.invoke(target);
+                if (pm != null) {
+                    MethodHandle loaded = DynamicEventBridge.findVirtual(pm.getClass(), "isLoaded", boolean.class, UUID.class);
+                    MethodHandle reb = DynamicEventBridge.findVirtual(pm.getClass(), "rebirths", int.class, UUID.class);
+                    if (loaded != null && reb != null) {
+                        progressManager = pm;
+                        isLoadedMethod = loaded;
+                        rebirthsMethod = reb;
+                        wired++;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
         return wired > 0
-                ? new HookStatus(id(), pluginName(), HookStatus.State.ACTIVE, wired + " boxmine events", 0L)
+                ? new HookStatus(id(), pluginName(), HookStatus.State.ACTIVE, wired + " boxmine signals", 0L)
                 : new HookStatus(id(), pluginName(), HookStatus.State.FAILED, "events missing", 0L);
+    }
+
+    @Override
+    public void pollOnline(Player player, HookContext ctx) {
+        if (progressManager == null || isLoadedMethod == null || rebirthsMethod == null) {
+            return;
+        }
+        try {
+            UUID uuid = player.getUniqueId();
+            if (!(boolean) isLoadedMethod.invoke(progressManager, uuid)) {
+                return;
+            }
+            int rebirths = (int) rebirthsMethod.invoke(progressManager, uuid);
+            Integer prev = lastRebirths.put(uuid, rebirths);
+            if (rebirths > 0 && (prev == null || rebirths > prev)) {
+                ctx.tracking().recordFeature(player, "boxmine_rebirth", FeatureKind.ADOPTION,
+                        FeatureRegistry.defaultDisplayName("boxmine_rebirth"));
+                triggers.incrementAndGet();
+            }
+        } catch (Throwable t) {
+            ctx.bridge().warnThrottled(id(), t);
+        }
+    }
+
+    @Override
+    public void onPlayerQuit(Player player, HookContext ctx) {
+        if (player != null) {
+            lastRebirths.remove(player.getUniqueId());
+        }
     }
 
     @Override

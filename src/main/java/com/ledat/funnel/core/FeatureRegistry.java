@@ -194,7 +194,28 @@ public final class FeatureRegistry {
             Map.entry("friction:shop_no_perm", "Shop bị chặn (Không đủ quyền)"),
             Map.entry("friction:shop_cancelled", "Giao dịch Shop bị hủy"),
             Map.entry("friction:tutien_breakthrough_fail", "Đột phá cảnh giới thất bại (Tu Tiên)"),
-            Map.entry("friction:mmoupgrade_fail", "Nâng/Ghép trang bị MMO thất bại")
+            Map.entry("friction:mmoupgrade_fail", "Nâng/Ghép trang bị MMO thất bại"),
+            Map.entry("friction:auction_restricted_item", "Đấu giá bị chặn (Vật phẩm cấm bán)"),
+            Map.entry("friction:ssb_island_disband", "Giải tán đảo Skyblock (SSB2)"),
+            Map.entry("friction:ssb_island_reset", "Reset thế giới đảo (SSB2)"),
+            Map.entry("friction:koth_restricted", "Bị cấm/hạn chế tham gia KOTH"),
+            Map.entry("boxmine_rebirth", "Rebirth / Chuyển sinh BoxMine"),
+            Map.entry("bm_enchant", "Phù phép / Rửa đồ BM-Enchant"),
+            Map.entry("bm_wishing_well", "Giếng Ước Nguyện (BM-WishingWell)"),
+            Map.entry("bm_charms", "Kích hoạt Bùa (BM-Charms)"),
+            Map.entry("bm_boss_soul", "Linh hồn Boss (BM-BossSoul)"),
+            Map.entry("bm_miner", "Thợ mỏ tự động (BM-Miner)"),
+            Map.entry("rozen_vault", "Kho đồ RozenVault"),
+            Map.entry("koth_win", "Thắng sự kiện KOTH"),
+            Map.entry("turtle_pet", "Trang bị Pet (TurtlePet)"),
+            Map.entry("turtle_pet_evolve", "Tiến hóa Pet (TurtlePet)"),
+            Map.entry("turtle_gamble", "Minigame (TurtleGamble)"),
+            Map.entry("turtle_lands", "Sở hữu vùng đất (TurtleLands)"),
+            Map.entry("turtle_garden", "Vườn dược liệu (TurtleGarden)"),
+            Map.entry("turtle_premium_shop", "Cửa hàng đặc biệt (TurtlePremiumShop)"),
+            Map.entry("turtle_heritage", "Chuyển giao tài sản (TurtleHeritage)"),
+            Map.entry("turtle_booster", "Kích hoạt Booster (TurtleBooster)"),
+            Map.entry("turtle_event", "Tham gia Sự kiện (TurtleEvent)")
     );
 
     private FeatureRegistry() {

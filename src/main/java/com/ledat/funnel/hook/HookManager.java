@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Coordinates automatic detection, safe dynamic binding, and periodic polling for all 54 supported server plugins.
+ * Coordinates automatic detection, safe dynamic binding, and periodic polling for all 58 supported server plugins.
  */
 public final class HookManager {
 
@@ -80,7 +80,11 @@ public final class HookManager {
                 new GenTutorialHook(),
                 new GenCoreHook(),
                 new TurtleTradeHook(),
-                new LeDatMmoUpgradeHook()
+                new LeDatMmoUpgradeHook(),
+                new BoxMineSuiteHook(),
+                new TurtleKothHook(),
+                new TurtlePetHook(),
+                new TurtleSuiteHook()
         );
     }
 

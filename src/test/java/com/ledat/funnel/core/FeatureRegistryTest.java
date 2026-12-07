@@ -75,7 +75,14 @@ class FeatureRegistryTest {
                 "friction:rp_fail:declined", "friction:rp_fail:failed_download",
                 "friction:rp_fail:discarded", "friction:shop_no_money",
                 "friction:shop_full_inv", "friction:shop_no_perm",
-                "friction:tutien_breakthrough_fail", "friction:mmoupgrade_fail"
+                "friction:tutien_breakthrough_fail", "friction:mmoupgrade_fail",
+                "friction:auction_restricted_item", "friction:ssb_island_disband",
+                "friction:ssb_island_reset", "friction:koth_restricted",
+                "boxmine_rebirth", "bm_enchant", "bm_wishing_well", "bm_charms",
+                "bm_boss_soul", "bm_miner", "rozen_vault", "koth_win",
+                "turtle_pet", "turtle_pet_evolve", "turtle_gamble", "turtle_lands",
+                "turtle_garden", "turtle_premium_shop", "turtle_heritage",
+                "turtle_booster", "turtle_event"
         );
         for (String key : keys) {
             String clean = FeatureRegistry.sanitizeKey(key);
