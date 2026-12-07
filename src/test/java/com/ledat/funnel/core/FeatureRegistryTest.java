@@ -70,7 +70,12 @@ class FeatureRegistryTest {
                 "friction:chuyenxu_failed", "friction:chuyenxu_expired",
                 "friction:kick:afk", "friction:kick:anticheat", "friction:kick:restart",
                 "friction:kick:full", "friction:kick:timeout", "friction:kick:spam",
-                "friction:kick:ban", "friction:kick:other"
+                "friction:kick:ban", "friction:kick:other",
+                "dm", "mmoupgrade", "tutien_physique",
+                "friction:rp_fail:declined", "friction:rp_fail:failed_download",
+                "friction:rp_fail:discarded", "friction:shop_no_money",
+                "friction:shop_full_inv", "friction:shop_no_perm",
+                "friction:tutien_breakthrough_fail", "friction:mmoupgrade_fail"
         );
         for (String key : keys) {
             String clean = FeatureRegistry.sanitizeKey(key);
@@ -80,5 +85,7 @@ class FeatureRegistryTest {
             String label = FeatureRegistry.defaultDisplayName(clean);
             assertFalse(label.equals(clean), "Missing Vietnamese label for " + key);
         }
+        assertTrue(FeatureRegistry.defaultDisplayName("friction:world_bounce:superiorworld").contains("superiorworld"));
+        assertTrue(FeatureRegistry.defaultDisplayName("friction:death_loop:pve:dungeon").contains("PvE"));
     }
 }

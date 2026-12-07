@@ -158,6 +158,8 @@ hooks:
   ledat-practice: true
   gen-tutorial: true
   gen-core: true
+  turtle-trade: true
+  ledat-mmoupgrade: true
 
 turtle-tutorial:
   enabled: true

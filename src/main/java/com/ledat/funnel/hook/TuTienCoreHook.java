@@ -1,5 +1,6 @@
 package com.ledat.funnel.hook;
 
+import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.listener.TutorialHook;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.FunnelDef;
@@ -239,6 +240,108 @@ public final class TuTienCoreHook implements PluginHook {
                         UUID uuid = (UUID) encPlayerId.invoke(ev);
                         ctx.runOnPlayerMain(uuid, online -> {
                             ctx.tracking().recordFeature(online, "tutien_encounter", FeatureKind.ADOPTION, "Kỳ ngộ Tu Tiên");
+                            triggers.incrementAndGet();
+                        });
+                    } catch (Throwable t) {
+                        bridge.warnThrottled(id(), t);
+                    }
+                })) {
+            count++;
+        }
+
+        // Legacy / MineRua TuTienCore package (com.turtle.tutiencore.api.event.*)
+        count += registerTurtleTuTienEvents(ctx, cl, bridge);
+
+        return count;
+    }
+
+    private int registerTurtleTuTienEvents(HookContext ctx, ClassLoader cl, DynamicEventBridge bridge) {
+        int count = 0;
+
+        Class<?> btSuccessClass = DynamicEventBridge.loadClass(cl, "com.turtle.tutiencore.api.event.RealmBreakthroughSuccessEvent");
+        MethodHandle btSuccessPlayer = DynamicEventBridge.findVirtual(btSuccessClass, "getPlayer", Player.class);
+        if (btSuccessPlayer != null && bridge.registerEvent(
+                id(), cl, "com.turtle.tutiencore.api.event.RealmBreakthroughSuccessEvent", true, ev -> {
+                    try {
+                        Player p = (Player) btSuccessPlayer.invoke(ev);
+                        ctx.runOnPlayerMain(p, online -> {
+                            ctx.tracking().setPlayerContext(online, "tutien:breakthrough_success");
+                            ctx.tracking().recordFeature(online, "tutien_realm", FeatureKind.ADOPTION, "Đột phá cảnh giới");
+                            ctx.tracking().markEngaged(online);
+                            triggers.incrementAndGet();
+                        });
+                    } catch (Throwable t) {
+                        bridge.warnThrottled(id(), t);
+                    }
+                })) {
+            count++;
+        }
+
+        Class<?> btFailClass = DynamicEventBridge.loadClass(cl, "com.turtle.tutiencore.api.event.RealmBreakthroughFailEvent");
+        MethodHandle btFailPlayer = DynamicEventBridge.findVirtual(btFailClass, "getPlayer", Player.class);
+        if (btFailPlayer != null && bridge.registerEvent(
+                id(), cl, "com.turtle.tutiencore.api.event.RealmBreakthroughFailEvent", true, ev -> {
+                    try {
+                        Player p = (Player) btFailPlayer.invoke(ev);
+                        ctx.runOnPlayerMain(p, online -> {
+                            ctx.tracking().setPlayerContext(online, "tutien_breakthrough_fail");
+                            ctx.tracking().recordFeature(online, "friction:tutien_breakthrough_fail", FeatureKind.FRICTION,
+                                    FeatureRegistry.defaultDisplayName("friction:tutien_breakthrough_fail"));
+                            triggers.incrementAndGet();
+                        });
+                    } catch (Throwable t) {
+                        bridge.warnThrottled(id(), t);
+                    }
+                })) {
+            count++;
+        }
+
+        Class<?> subAdvClass = DynamicEventBridge.loadClass(cl, "com.turtle.tutiencore.api.event.SubRealmAdvanceEvent");
+        MethodHandle subAdvPlayer = DynamicEventBridge.findVirtual(subAdvClass, "getPlayer", Player.class);
+        if (subAdvPlayer != null && bridge.registerEvent(
+                id(), cl, "com.turtle.tutiencore.api.event.SubRealmAdvanceEvent", true, ev -> {
+                    try {
+                        Player p = (Player) subAdvPlayer.invoke(ev);
+                        ctx.runOnPlayerMain(p, online -> {
+                            ctx.tracking().recordFeature(online, "tutien_realm", FeatureKind.ADOPTION, "Đột phá cảnh giới");
+                            ctx.tracking().markEngaged(online);
+                            triggers.incrementAndGet();
+                        });
+                    } catch (Throwable t) {
+                        bridge.warnThrottled(id(), t);
+                    }
+                })) {
+            count++;
+        }
+
+        Class<?> lcRollClass = DynamicEventBridge.loadClass(cl, "com.turtle.tutiencore.api.event.LinhCanRollEvent");
+        MethodHandle lcRollPlayer = DynamicEventBridge.findVirtual(lcRollClass, "getPlayer", Player.class);
+        if (lcRollPlayer != null && bridge.registerEvent(
+                id(), cl, "com.turtle.tutiencore.api.event.LinhCanRollEvent", true, ev -> {
+                    try {
+                        Player p = (Player) lcRollPlayer.invoke(ev);
+                        ctx.runOnPlayerMain(p, online -> {
+                            ctx.tracking().recordFeature(online, "tutien_temper", FeatureKind.ADOPTION, "Tôi luyện linh căn");
+                            ctx.tracking().markEngaged(online);
+                            triggers.incrementAndGet();
+                        });
+                    } catch (Throwable t) {
+                        bridge.warnThrottled(id(), t);
+                    }
+                })) {
+            count++;
+        }
+
+        Class<?> phRollClass = DynamicEventBridge.loadClass(cl, "com.turtle.tutiencore.api.event.PhysiqueRollEvent");
+        MethodHandle phRollPlayer = DynamicEventBridge.findVirtual(phRollClass, "getPlayer", Player.class);
+        if (phRollPlayer != null && bridge.registerEvent(
+                id(), cl, "com.turtle.tutiencore.api.event.PhysiqueRollEvent", true, ev -> {
+                    try {
+                        Player p = (Player) phRollPlayer.invoke(ev);
+                        ctx.runOnPlayerMain(p, online -> {
+                            ctx.tracking().recordFeature(online, "tutien_physique", FeatureKind.ADOPTION,
+                                    FeatureRegistry.defaultDisplayName("tutien_physique"));
+                            ctx.tracking().markEngaged(online);
                             triggers.incrementAndGet();
                         });
                     } catch (Throwable t) {

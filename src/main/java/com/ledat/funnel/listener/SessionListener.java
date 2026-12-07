@@ -55,7 +55,7 @@ public final class SessionListener implements Listener {
                 || "DISCARDED".equals(name);
         boolean loaded = status == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED;
         if (failed || loaded) {
-            tracking.handleResourcePackStatus(event.getPlayer(), failed, loaded);
+            tracking.handleResourcePackStatus(event.getPlayer(), failed, loaded, name);
         }
     }
 

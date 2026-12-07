@@ -665,14 +665,25 @@ public final class TrackingService {
     }
 
     public void handleResourcePackStatus(Player player, boolean failed, boolean loaded) {
+        handleResourcePackStatus(player, failed, loaded, null);
+    }
+
+    public void handleResourcePackStatus(Player player, boolean failed, boolean loaded, String statusName) {
         SessionState session = sessions.get(player.getUniqueId());
         if (session == null) {
             return;
         }
         if (failed) {
             session.resourcePackFailed = true;
-            setPlayerContext(player, "rp_fail");
-            recordFeature(player, "friction:rp_fail", FeatureKind.FRICTION, "Lỗi tải Resource Pack");
+            String cleanStatus = statusName == null ? "" : FeatureRegistry.sanitizeKey(statusName);
+            if (!cleanStatus.isEmpty()) {
+                String detailedKey = "friction:rp_fail:" + cleanStatus;
+                setPlayerContext(player, "rp_fail_" + cleanStatus);
+                recordFeature(player, detailedKey, FeatureKind.FRICTION, FeatureRegistry.defaultDisplayName(detailedKey));
+            } else {
+                setPlayerContext(player, "rp_fail");
+                recordFeature(player, "friction:rp_fail", FeatureKind.FRICTION, "Lỗi tải Resource Pack");
+            }
         } else if (loaded) {
             session.resourcePackFailed = false;
         }
@@ -798,8 +809,13 @@ public final class TrackingService {
             } else {
                 session.recentDeathCount++;
                 if (session.recentDeathCount >= cfg.deathLoopCount()) {
-                    recordFeature(victim, "friction:death_loop", FeatureKind.FRICTION,
-                            FeatureRegistry.defaultDisplayName("friction:death_loop"));
+                    String worldTag = victim.getWorld() != null ? FeatureRegistry.sanitizeKey(victim.getWorld().getName()) : "";
+                    String modeTag = byPvp ? "pvp" : "pve";
+                    String detailedKey = worldTag.isEmpty()
+                            ? "friction:death_loop"
+                            : "friction:death_loop:" + modeTag + ":" + worldTag;
+                    recordFeature(victim, detailedKey, FeatureKind.FRICTION,
+                            FeatureRegistry.defaultDisplayName(detailedKey));
                     setPlayerContext(victim, byPvp ? "death_loop_pvp" : "death_loop_pve");
                 }
             }
@@ -2097,10 +2113,14 @@ public final class TrackingService {
         }
         long stayedSec = now - session.currentWorldEnterEpochSec;
         if (stayedSec >= 1L && stayedSec <= cfg.worldBounceSeconds()) {
-            recordFeature(player, "friction:world_bounce", FeatureKind.FRICTION,
-                    FeatureRegistry.defaultDisplayName("friction:world_bounce"));
+            String cleanWorld = FeatureRegistry.sanitizeKey(prevWorld);
+            String detailedKey = cleanWorld.isEmpty() || "unknown".equals(cleanWorld)
+                    ? "friction:world_bounce"
+                    : "friction:world_bounce:" + cleanWorld;
+            recordFeature(player, detailedKey, FeatureKind.FRICTION,
+                    FeatureRegistry.defaultDisplayName(detailedKey));
             if (quitting) {
-                setPlayerContext(player, "bounce_" + FeatureRegistry.sanitizeKey(prevWorld));
+                setPlayerContext(player, "bounce_" + cleanWorld);
             }
         }
     }

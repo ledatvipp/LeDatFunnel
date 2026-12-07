@@ -71,7 +71,10 @@ public final class FeatureRegistry {
             Map.entry("authme_login", "Đăng nhập AuthMe"),
             Map.entry("zmenu", "Mở menu zMenu"),
             Map.entry("deluxemenus", "Mở menu DeluxeMenus"),
+            Map.entry("dm", "Mở menu DeluxeMenus"),
             Map.entry("shop", "Mua/Bán Shop"),
+            Map.entry("mmoupgrade", "Nâng/Ghép trang bị MMOUpgrade"),
+            Map.entry("tutien_physique", "Roll Thể Chất (Tu Tiên)"),
             Map.entry("trade", "Giao dịch AxTrade"),
             Map.entry("auctions", "Đấu giá Auctions"),
             Map.entry("giftcode", "Nhập GiftCode"),
@@ -179,7 +182,19 @@ public final class FeatureRegistry {
             Map.entry("friction:kick:timeout", "Bị Kick do Timeout / Mất kết nối"),
             Map.entry("friction:kick:spam", "Bị Kick do Spam / Packet flood"),
             Map.entry("friction:kick:ban", "Bị Kick do Lệnh cấm (Ban)"),
-            Map.entry("friction:kick:other", "Bị Server Kick (Khác)")
+            Map.entry("friction:kick:other", "Bị Server Kick (Khác)"),
+            Map.entry("friction:rp_fail:declined", "RP Lỗi: Từ chối tải Pack (DECLINED)"),
+            Map.entry("friction:rp_fail:failed_download", "RP Lỗi: Không tải được Pack (FAILED_DOWNLOAD)"),
+            Map.entry("friction:rp_fail:invalid_url", "RP Lỗi: URL Pack hỏng (INVALID_URL)"),
+            Map.entry("friction:rp_fail:failed_reload", "RP Lỗi: Giải nén Pack thất bại (FAILED_RELOAD)"),
+            Map.entry("friction:rp_fail:discarded", "RP Lỗi: Pack bị hủy/gửi đè (DISCARDED)"),
+            Map.entry("friction:shop_no_money", "Mua Shop thất bại (Thiếu tiền)"),
+            Map.entry("friction:shop_full_inv", "Mua Shop thất bại (Đầy túi đồ)"),
+            Map.entry("friction:shop_no_items", "Bán Shop thất bại (Không đủ vật phẩm)"),
+            Map.entry("friction:shop_no_perm", "Shop bị chặn (Không đủ quyền)"),
+            Map.entry("friction:shop_cancelled", "Giao dịch Shop bị hủy"),
+            Map.entry("friction:tutien_breakthrough_fail", "Đột phá cảnh giới thất bại (Tu Tiên)"),
+            Map.entry("friction:mmoupgrade_fail", "Nâng/Ghép trang bị MMO thất bại")
     );
 
     private FeatureRegistry() {
@@ -237,6 +252,17 @@ public final class FeatureRegistry {
         }
         if (clean.startsWith("friction:quit_after:")) {
             return "Thoát sau: " + clean.substring("friction:quit_after:".length());
+        }
+        if (clean.startsWith("friction:world_bounce:")) {
+            return "Vào world " + clean.substring("friction:world_bounce:".length()) + " rồi rời ngay (<30s)";
+        }
+        if (clean.startsWith("friction:death_loop:")) {
+            String rest = clean.substring("friction:death_loop:".length());
+            int sep = rest.indexOf(':');
+            if (sep > 0 && sep + 1 < rest.length()) {
+                String mode = "pvp".equals(rest.substring(0, sep)) ? "PvP" : "PvE";
+                return "Chết liên tiếp (" + mode + " tại " + rest.substring(sep + 1) + ")";
+            }
         }
         return clean;
     }

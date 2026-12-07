@@ -1,5 +1,6 @@
 package com.ledat.funnel.hook;
 
+import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.HookStatus;
 import org.bukkit.Bukkit;
@@ -52,16 +53,30 @@ public final class ShopGuiPlusHook implements PluginHook {
                             return;
                         }
                         Enum<?> outcome = (Enum<?>) getTxOutcome.invoke(res);
-                        if (outcome == null || !"SUCCESS".equals(outcome.name())) {
+                        if (outcome == null) {
                             return;
                         }
                         Player player = (Player) getPlayer.invoke(res);
-                        ctx.runOnPlayerMain(player, p -> {
-                            ctx.tracking().setPlayerContext(p, "shop:shopguiplus");
-                            ctx.tracking().recordFeature(p, "shop", FeatureKind.ADOPTION, "Mua/Bán Shop");
-                            ctx.tracking().markEngaged(p);
-                            triggers.incrementAndGet();
-                        });
+                        String outcomeName = outcome.name();
+                        if ("SUCCESS".equals(outcomeName)) {
+                            ctx.runOnPlayerMain(player, p -> {
+                                ctx.tracking().setPlayerContext(p, "shop:shopguiplus");
+                                ctx.tracking().recordFeature(p, "shop", FeatureKind.ADOPTION, "Mua/Bán Shop");
+                                ctx.tracking().markEngaged(p);
+                                triggers.incrementAndGet();
+                            });
+                            return;
+                        }
+                        String frictionKey = mapFailureFrictionKey(outcomeName);
+                        if (frictionKey != null) {
+                            ctx.runOnPlayerMain(player, p -> {
+                                String ctxTag = frictionKey.substring("friction:".length());
+                                ctx.tracking().setPlayerContext(p, ctxTag);
+                                ctx.tracking().recordFeature(p, frictionKey, FeatureKind.FRICTION,
+                                        FeatureRegistry.defaultDisplayName(frictionKey));
+                                triggers.incrementAndGet();
+                            });
+                        }
                     } catch (Throwable t) {
                         ctx.bridge().warnThrottled(id(), t);
                     }
@@ -69,8 +84,19 @@ public final class ShopGuiPlusHook implements PluginHook {
         );
 
         return ok
-                ? new HookStatus(id(), pluginName(), HookStatus.State.ACTIVE, "ShopPostTransactionEvent", 0L)
+                ? new HookStatus(id(), pluginName(), HookStatus.State.ACTIVE, "ShopPostTransactionEvent (success + failures)", 0L)
                 : new HookStatus(id(), pluginName(), HookStatus.State.FAILED, "register failed", 0L);
+    }
+
+    private static String mapFailureFrictionKey(String outcomeName) {
+        return switch (outcomeName) {
+            case "FAILURE_NO_MONEY" -> "friction:shop_no_money";
+            case "FAILURE_FULL_INVENTORY" -> "friction:shop_full_inv";
+            case "FAILURE_NO_ITEMS" -> "friction:shop_no_items";
+            case "FAILURE_PERMISSION_DISABLED" -> "friction:shop_no_perm";
+            case "FAILURE_CANCELLED" -> "friction:shop_cancelled";
+            default -> null;
+        };
     }
 
     @Override
