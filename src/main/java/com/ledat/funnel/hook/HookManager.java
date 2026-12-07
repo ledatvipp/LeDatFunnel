@@ -20,6 +20,8 @@ public final class HookManager {
     private final HookContext context;
     private final List<PluginHook> allHooks;
     private final List<PluginHook> activeHooks = new ArrayList<>();
+    private final List<PluginHook> pollableHooks = new ArrayList<>();
+    private final List<PluginHook> quitHooks = new ArrayList<>();
     private final Map<String, HookStatus> baseStatuses = new LinkedHashMap<>();
 
     public HookManager(Plugin plugin, LeDatPlatformApi platform, TrackingService tracking) {
@@ -83,6 +85,8 @@ public final class HookManager {
     public void installAll() {
         CompiledConfig cfg = context.tracking().config();
         activeHooks.clear();
+        pollableHooks.clear();
+        quitHooks.clear();
         baseStatuses.clear();
 
         List<String> activeNames = new ArrayList<>();
@@ -102,6 +106,12 @@ public final class HookManager {
             baseStatuses.put(hook.id(), status);
             if (status.state() == HookStatus.State.ACTIVE) {
                 activeHooks.add(hook);
+                if (overridesMethod(hook, "pollOnline", Player.class, HookContext.class)) {
+                    pollableHooks.add(hook);
+                }
+                if (overridesMethod(hook, "onPlayerQuit", Player.class, HookContext.class)) {
+                    quitHooks.add(hook);
+                }
                 activeNames.add(hook.pluginName());
             } else if (status.state() == HookStatus.State.FAILED) {
                 context.plugin().getLogger().warning("[hook:" + hook.id() + "] Failed to initialize: " + status.detail());
@@ -117,20 +127,22 @@ public final class HookManager {
     }
 
     public void pollPlayer(Player player) {
-        if (player == null || activeHooks.isEmpty()) {
+        if (player == null || pollableHooks.isEmpty()) {
             return;
         }
-        for (PluginHook hook : activeHooks) {
+        for (PluginHook hook : pollableHooks) {
             hook.pollOnline(player, context);
         }
     }
 
     public void handleQuit(Player player) {
-        if (player == null || activeHooks.isEmpty()) {
+        if (player == null) {
             return;
         }
-        for (PluginHook hook : activeHooks) {
+        for (PluginHook hook : pollableHooks) {
             hook.pollOnline(player, context);
+        }
+        for (PluginHook hook : quitHooks) {
             hook.onPlayerQuit(player, context);
         }
     }
@@ -143,6 +155,16 @@ public final class HookManager {
             }
         }
         activeHooks.clear();
+        pollableHooks.clear();
+        quitHooks.clear();
+    }
+
+    private static boolean overridesMethod(PluginHook hook, String name, Class<?>... params) {
+        try {
+            return hook.getClass().getMethod(name, params).getDeclaringClass() != PluginHook.class;
+        } catch (NoSuchMethodException ignored) {
+            return false;
+        }
     }
 
     public int activeCount() {

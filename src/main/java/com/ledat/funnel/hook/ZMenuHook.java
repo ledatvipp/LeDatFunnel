@@ -88,7 +88,11 @@ public final class ZMenuHook implements PluginHook {
                         if (menuName == null || ev.getClickedInventory() != ev.getView().getTopInventory()) {
                             return;
                         }
-                        ctx.tracking().recordMenuClick(player, "zmenu", menuName, extractItemDisplayName(ev.getCurrentItem()));
+                        ItemStack clicked = ev.getCurrentItem();
+                        if (clicked == null || clicked.getType().isAir()) {
+                            return;
+                        }
+                        ctx.tracking().recordMenuClick(player, "zmenu", menuName, extractItemDisplayName(clicked));
                     },
                     ctx.plugin(),
                     false

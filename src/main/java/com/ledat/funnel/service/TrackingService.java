@@ -39,6 +39,7 @@ import org.bukkit.plugin.Plugin;
 import java.io.File;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -104,6 +105,7 @@ public final class TrackingService {
         int pdcVersionRead;
         long lastWrittenPdcCrc;
         long lastPdcFlushEpochSec;
+        long lastSampledEpochSec;
         boolean activeMinuteCountedToday;
         long lastActiveMinuteMarkEpochSec;
         String lastContextTag;
@@ -161,7 +163,11 @@ public final class TrackingService {
             this.playStreak = playStreak;
             this.pdcVersionRead = pdcVersionRead;
             this.lastWrittenPdcCrc = lastWrittenPdcCrc;
+            this.lastSampledEpochSec = joinEpochSec;
         }
+    }
+
+    public record IndexedStep(String funnelKey, StepDef step) {
     }
 
     private final Plugin plugin;
@@ -176,6 +182,7 @@ public final class TrackingService {
     private final CopyOnWriteArrayList<BiConsumer<Player, String>> commandObservers = new CopyOnWriteArrayList<>();
     private final AtomicBoolean corruptionWarned = new AtomicBoolean(false);
     private volatile CompiledConfig config;
+    private volatile EnumMap<TriggerType, List<IndexedStep>> triggerIndex = new EnumMap<>(TriggerType.class);
     private volatile HookManager hookManager;
     private volatile Predicate<UUID> fakePlayerPredicate;
     private volatile Predicate<Player> bedrockPredicate;
@@ -185,6 +192,7 @@ public final class TrackingService {
         this.pdcKey = new NamespacedKey(plugin, "state");
         this.config = initialConfig;
         this.counters = counters;
+        rebuildTriggerIndex();
     }
 
     public void setHookManager(HookManager hookManager) {
@@ -213,6 +221,7 @@ public final class TrackingService {
         this.counters.setMaxCellsPerWorldPerDay(next.maxCellsPerWorldPerDay());
         this.counters.setFeatureLimits(next.maxFeaturesPerDay(), next.maxUnknownCommandsPerDay());
         this.counters.setEconLimit(next.maxEconSourcesPerDay());
+        rebuildTriggerIndex();
     }
 
     public void setFakePlayerPredicate(Predicate<UUID> fakePlayerPredicate) {
@@ -261,8 +270,28 @@ public final class TrackingService {
 
     public void registerDynamicFunnel(FunnelDef def) {
         if (def != null) {
-            dynamicFunnels.put(def.key(), def);
+            FunnelDef prev = dynamicFunnels.put(def.key(), def);
+            if (!def.equals(prev)) {
+                rebuildTriggerIndex();
+            }
         }
+    }
+
+    public int triggerStepCount(TriggerType type) {
+        List<IndexedStep> list = triggerIndex.get(type);
+        return list == null ? 0 : list.size();
+    }
+
+    private void rebuildTriggerIndex() {
+        EnumMap<TriggerType, List<IndexedStep>> next = new EnumMap<>(TriggerType.class);
+        for (FunnelDef def : allKnownFunnels().values()) {
+            for (StepDef step : def.steps()) {
+                next.computeIfAbsent(step.trigger(), k -> new ArrayList<>())
+                        .add(new IndexedStep(def.key(), step));
+            }
+        }
+        next.replaceAll((k, v) -> List.copyOf(v));
+        this.triggerIndex = next;
     }
 
     public boolean isExempt(Player player) {
@@ -402,6 +431,8 @@ public final class TrackingService {
                 loadedCrc
         );
         session.onboardingFunnels.putAll(pdc.funnels());
+        int staggerMod = Math.max(1, cfg.heatmapSampleSeconds());
+        session.lastSampledEpochSec = now - Math.floorMod(player.getUniqueId().hashCode(), staggerMod);
         session.tutorialCompletedEpochSec = pdc.tutorialDoneEpoch();
         session.pdcDirty = dirty;
         if (!isNewPlayer || (profileFlags & PlayerPdcCodec.BIT_M5_COMMITTED) != 0) {
@@ -828,22 +859,29 @@ public final class TrackingService {
     }
 
     /**
-     * Global repeating sampler tick (runs on main/global thread).
-     * Samples heatmap PRESENCE, 5-minute checklist completion, midnight D1/D3/D7 crossing, and playtime triggers.
+     * Staggered sampler tick running every 2 seconds (40 ticks) so 50-100+ player servers
+     * never spike a single server tick when polling hooks or sampling heatmap cells.
      */
-    public void tickSampler() {
+    public void tickSamplerSlice() {
         CompiledConfig cfg = config;
         long now = Instant.now().getEpochSecond();
         int today = RetentionMath.day(now, cfg.timezone());
+        int sampleIntervalSec = Math.max(5, cfg.heatmapSampleSeconds());
 
+        var online = Bukkit.getOnlinePlayers();
+        int totalOnline = online.size();
+        if (totalOnline == 0) {
+            return;
+        }
+        int sliceBudget = Math.max(8, (totalOnline + 11) / 12);
+        int processedSamples = 0;
         HookManager hm = this.hookManager;
-        for (Player player : Bukkit.getOnlinePlayers()) {
+        Map<World, Location> spawnCache = cfg.heatmapEnabled() ? new HashMap<>(8) : Map.of();
+
+        for (Player player : online) {
             SessionState session = sessions.get(player.getUniqueId());
             if (session == null || isExempt(player)) {
                 continue;
-            }
-            if (hm != null) {
-                hm.pollPlayer(player);
             }
             if (session.newPlayer && !session.m5Committed) {
                 updateMovedFromSpawn(player, session, cfg);
@@ -852,22 +890,16 @@ public final class TrackingService {
                 }
             }
             if (session.lastCheckedDay != today) {
-                session.lastCheckedDay = today;
-                session.lastSeenDay = today;
-                session.featureDay = today;
-                session.featureMask = 0L;
-                session.econMask = 0L;
-                session.segmentDayMask = 0;
-                session.activeMinuteCountedToday = false;
-                session.pdcDirty = true;
-                if (session.firstDay > 0) {
-                    int updatedMask = applyRetentionMarks(cfg, session.firstDay, session.retentionMask, today, session.profileFlags);
-                    if (updatedMask != session.retentionMask) {
-                        session.retentionMask = updatedMask;
-                        session.pdcDirty = true;
-                    }
-                }
-                recordSegmentPresence(cfg, session, today, false, false);
+                rolloverSessionDay(cfg, session, today);
+            }
+            if ((now - session.lastSampledEpochSec) < sampleIntervalSec || processedSamples >= sliceBudget) {
+                continue;
+            }
+            session.lastSampledEpochSec = now;
+            processedSamples++;
+
+            if (hm != null) {
+                hm.pollPlayer(player);
             }
             recordActiveMinutesIfDue(cfg, session, today, now, false);
             if (session.pdcDirty) {
@@ -878,9 +910,70 @@ public final class TrackingService {
                 triggerPlaytime(player, session, elapsedMinutes);
             }
             if (cfg.heatmapEnabled()) {
-                recordHeatPoint(player.getLocation(), today, HeatLayer.PRESENCE, true);
+                recordHeatPoint(player.getLocation(), today, HeatLayer.PRESENCE, true, spawnCache);
             }
         }
+    }
+
+    /**
+     * Full sampler pass across all online players (retained for explicit test/command calls).
+     */
+    public void tickSampler() {
+        CompiledConfig cfg = config;
+        long now = Instant.now().getEpochSecond();
+        int today = RetentionMath.day(now, cfg.timezone());
+
+        HookManager hm = this.hookManager;
+        Map<World, Location> spawnCache = cfg.heatmapEnabled() ? new HashMap<>(8) : Map.of();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            SessionState session = sessions.get(player.getUniqueId());
+            if (session == null || isExempt(player)) {
+                continue;
+            }
+            session.lastSampledEpochSec = now;
+            if (hm != null) {
+                hm.pollPlayer(player);
+            }
+            if (session.newPlayer && !session.m5Committed) {
+                updateMovedFromSpawn(player, session, cfg);
+                if (now - session.joinEpochSec >= FIVE_MINUTES_SECONDS) {
+                    commitFirstFiveMinutes(session, cfg);
+                }
+            }
+            if (session.lastCheckedDay != today) {
+                rolloverSessionDay(cfg, session, today);
+            }
+            recordActiveMinutesIfDue(cfg, session, today, now, false);
+            if (session.pdcDirty) {
+                flushPdc(player, session, false, now);
+            }
+            int elapsedMinutes = (int) ((now - session.joinEpochSec) / 60L);
+            if (elapsedMinutes > 0) {
+                triggerPlaytime(player, session, elapsedMinutes);
+            }
+            if (cfg.heatmapEnabled()) {
+                recordHeatPoint(player.getLocation(), today, HeatLayer.PRESENCE, true, spawnCache);
+            }
+        }
+    }
+
+    private void rolloverSessionDay(CompiledConfig cfg, SessionState session, int today) {
+        session.lastCheckedDay = today;
+        session.lastSeenDay = today;
+        session.featureDay = today;
+        session.featureMask = 0L;
+        session.econMask = 0L;
+        session.segmentDayMask = 0;
+        session.activeMinuteCountedToday = false;
+        session.pdcDirty = true;
+        if (session.firstDay > 0) {
+            int updatedMask = applyRetentionMarks(cfg, session.firstDay, session.retentionMask, today, session.profileFlags);
+            if (updatedMask != session.retentionMask) {
+                session.retentionMask = updatedMask;
+                session.pdcDirty = true;
+            }
+        }
+        recordSegmentPresence(cfg, session, today, false, false);
     }
 
     /**
@@ -1139,40 +1232,53 @@ public final class TrackingService {
     }
 
     private void triggerByType(Player player, TriggerType type, String worldName, String arg, int minutes) {
-        for (FunnelDef def : allKnownFunnels().values()) {
-            for (StepDef step : def.steps()) {
-                if (step.trigger() != type) {
-                    continue;
-                }
-                boolean matches = switch (type) {
-                    case WORLD_ENTER -> worldName != null && step.world().equalsIgnoreCase(worldName);
-                    case COMMAND -> arg != null && step.commands().contains(arg);
-                    case PLAYTIME_REACHED -> minutes >= step.playtimeMinutes();
-                    case NPC_INTERACT -> step.npcName().isBlank() || (arg != null && step.npcName().equalsIgnoreCase(arg));
-                    case MENU_OPEN -> !step.menuName().isBlank() && arg != null && step.menuName().equalsIgnoreCase(arg);
-                    default -> true;
-                };
-                if (matches) {
-                    recordStep(player, def.key(), step.step(), null);
-                }
+        List<IndexedStep> list = triggerIndex.get(type);
+        if (list == null || list.isEmpty()) {
+            return;
+        }
+        for (IndexedStep entry : list) {
+            StepDef step = entry.step();
+            boolean matches = switch (type) {
+                case WORLD_ENTER -> worldName != null && step.world().equalsIgnoreCase(worldName);
+                case COMMAND -> arg != null && step.commands().contains(arg);
+                case PLAYTIME_REACHED -> minutes >= step.playtimeMinutes();
+                case NPC_INTERACT -> step.npcName().isBlank() || (arg != null && step.npcName().equalsIgnoreCase(arg));
+                case MENU_OPEN -> !step.menuName().isBlank() && arg != null && step.menuName().equalsIgnoreCase(arg);
+                default -> true;
+            };
+            if (matches) {
+                recordStep(player, entry.funnelKey(), step.step(), null);
             }
         }
     }
 
     private void triggerPlaytime(Player player, SessionState session, int elapsedMinutes) {
-        for (FunnelDef def : allKnownFunnels().values()) {
-            for (StepDef step : def.steps()) {
-                if (step.trigger() == TriggerType.PLAYTIME_REACHED && elapsedMinutes >= step.playtimeMinutes()) {
-                    String tag = def.key() + "#" + step.step();
-                    if (session.firedPlaytimeSteps.add(tag)) {
-                        recordStep(player, def.key(), step.step(), null);
-                    }
+        List<IndexedStep> list = triggerIndex.get(TriggerType.PLAYTIME_REACHED);
+        if (list == null || list.isEmpty()) {
+            return;
+        }
+        for (IndexedStep entry : list) {
+            StepDef step = entry.step();
+            if (elapsedMinutes >= step.playtimeMinutes()) {
+                String tag = entry.funnelKey() + "#" + step.step();
+                if (session.firedPlaytimeSteps.add(tag)) {
+                    recordStep(player, entry.funnelKey(), step.step(), null);
                 }
             }
         }
     }
 
     private void recordHeatPoint(Location loc, int day, HeatLayer layer, boolean checkPresenceRadius) {
+        recordHeatPoint(loc, day, layer, checkPresenceRadius, null);
+    }
+
+    private void recordHeatPoint(
+            Location loc,
+            int day,
+            HeatLayer layer,
+            boolean checkPresenceRadius,
+            Map<World, Location> spawnCache
+    ) {
         CompiledConfig cfg = config;
         if (!cfg.heatmapEnabled() || loc == null || loc.getWorld() == null) {
             return;
@@ -1184,7 +1290,9 @@ public final class TrackingService {
         }
         WorldHeatRule rule = cfg.heatRuleFor(worldName);
         if (checkPresenceRadius && rule.presenceRadius() >= 0) {
-            Location spawn = world.getSpawnLocation();
+            Location spawn = spawnCache != null
+                    ? spawnCache.computeIfAbsent(world, World::getSpawnLocation)
+                    : world.getSpawnLocation();
             if (!HeatmapMath.withinRadius(loc.getX(), loc.getZ(), spawn.getX(), spawn.getZ(), rule.presenceRadius())) {
                 return;
             }

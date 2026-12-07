@@ -142,8 +142,8 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         Bukkit.getServicesManager().register(FunnelApi.class, this, this, ServicePriority.Normal);
 
         LeDatScheduler.ScopedScheduler scheduler = platform.scheduler().scoped(this);
-        long sampleTicks = cfg.heatmapSampleSeconds() * 20L;
-        scheduler.runGlobalRepeating(trackingService::tickSampler, sampleTicks, sampleTicks);
+        // Staggered 2-second sampler slices distribute heatmap/hook CPU evenly across ticks at 50-100+ players.
+        scheduler.runGlobalRepeating(trackingService::tickSamplerSlice, 40L, 40L);
 
         long flushTicks = cfg.flushSeconds() * 20L;
         scheduler.runAsyncRepeating("funnel-flush", () -> flushService.flushNow(), flushTicks, flushTicks);
@@ -151,8 +151,11 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         long maintenanceTicks = 24L * 60L * 60L * 20L;
         scheduler.runAsyncRepeating("funnel-maintenance", maintenanceService::runCleanup, 1200L, maintenanceTicks);
 
-        // Load DeluxeMenus/zMenu YAML economy catalog async on startup and scan all loaded + dynamic worlds
-        scheduler.runAsyncLater("funnel-menu-catalog", () -> trackingService.reloadMenuCatalog(pluginsDir), 40L);
+        // Load DeluxeMenus/zMenu YAML catalog and Essentials warps asynchronously before main-thread world scans.
+        scheduler.runAsyncLater("funnel-menu-catalog", () -> {
+            trackingService.reloadMenuCatalog(pluginsDir);
+            WorldMapScanner.refreshWarpsAsync(pluginsDir, trackingService.config());
+        }, 40L);
         scheduler.runGlobalLater(() -> {
             List<WorldMapScanner.DictUpsert> mapEntries = WorldMapScanner.scanLoadedWorlds(this, trackingService);
             flushService.registerWorldMapMetadata(mapEntries);
@@ -170,6 +173,8 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
                 }, 60L);
             }
         }, this);
+        scheduler.runAsyncRepeating("funnel-warp-refresh",
+                () -> WorldMapScanner.refreshWarpsAsync(pluginsDir, trackingService.config()), 11800L, 12000L);
         scheduler.runGlobalRepeating(() -> {
             List<WorldMapScanner.DictUpsert> entries = WorldMapScanner.scanActiveWorlds(this, trackingService);
             flushService.registerWorldMapMetadata(entries);

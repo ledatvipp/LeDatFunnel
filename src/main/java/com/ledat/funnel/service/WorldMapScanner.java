@@ -6,7 +6,6 @@ import com.ledat.funnel.core.FunnelConfig.WorldHeatRule;
 import com.ledat.funnel.core.HeatmapMath;
 import com.ledat.funnel.storage.FunnelRepository;
 import org.bukkit.Bukkit;
-import org.bukkit.ChunkSnapshot;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -16,13 +15,16 @@ import org.bukkit.plugin.Plugin;
 
 import java.io.File;
 import java.lang.reflect.Method;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Periodically scans loaded worlds on enable to capture authentic map metadata
@@ -47,6 +49,10 @@ public final class WorldMapScanner {
     private static final int MAX_TERRAIN_META_LEN = 1850;
     private static final int MAX_WG_REGIONS_PER_WORLD = 20;
     private static final int MAX_WARPS_PER_WORLD = 16;
+    private static final long ACTIVE_RESCAN_INTERVAL_SEC = 1500L;
+
+    private static volatile Map<String, List<DictUpsert>> cachedWarpsByWorld = Map.of();
+    private static final ConcurrentHashMap<String, Long> lastWorldScanEpochSec = new ConcurrentHashMap<>();
 
     public record DictUpsert(int kind, String name, int flags, String meta) {
     }
@@ -55,16 +61,34 @@ public final class WorldMapScanner {
     }
 
     /**
-     * Collects landmarks and terrain snapshots for all currently loaded worlds on the main thread.
+     * Reads Essentials warps on an async thread so main-thread world scans perform zero disk I/O.
+     */
+    public static void refreshWarpsAsync(File pluginsDir, CompiledConfig cfg) {
+        if (pluginsDir == null || cfg == null) {
+            return;
+        }
+        Map<String, List<DictUpsert>> parsed = loadEssentialsWarps(pluginsDir, cfg);
+        Map<String, List<DictUpsert>> frozen = new LinkedHashMap<>(parsed.size());
+        for (Map.Entry<String, List<DictUpsert>> entry : parsed.entrySet()) {
+            frozen.put(entry.getKey(), List.copyOf(entry.getValue()));
+        }
+        cachedWarpsByWorld = Collections.unmodifiableMap(frozen);
+    }
+
+    /**
+     * Collects landmarks and terrain snapshots for all currently loaded worlds on the main thread (0 disk I/O).
      */
     public static List<DictUpsert> scanLoadedWorlds(Plugin plugin, TrackingService tracking) {
-        CompiledConfig cfg = tracking.config();
         List<DictUpsert> out = new ArrayList<>();
-        File pluginsDir = plugin.getDataFolder().getParentFile();
-        Map<String, List<DictUpsert>> warpsByWorld = loadEssentialsWarps(pluginsDir, cfg);
+        Map<String, List<DictUpsert>> warpsByWorld = cachedWarpsByWorld;
+        long now = Instant.now().getEpochSecond();
 
         for (World world : Bukkit.getWorlds()) {
-            out.addAll(scanWorld(tracking, world, warpsByWorld));
+            List<DictUpsert> scanned = scanWorld(tracking, world, warpsByWorld);
+            if (!scanned.isEmpty()) {
+                lastWorldScanEpochSec.put(world.getName(), now);
+                out.addAll(scanned);
+            }
         }
         return out;
     }
@@ -76,26 +100,34 @@ public final class WorldMapScanner {
         if (world == null) {
             return List.of();
         }
-        CompiledConfig cfg = tracking.config();
-        File pluginsDir = plugin.getDataFolder().getParentFile();
-        Map<String, List<DictUpsert>> warpsByWorld = loadEssentialsWarps(pluginsDir, cfg);
-        return scanWorld(tracking, world, warpsByWorld);
+        List<DictUpsert> scanned = scanWorld(tracking, world, cachedWarpsByWorld);
+        if (!scanned.isEmpty()) {
+            lastWorldScanEpochSec.put(world.getName(), Instant.now().getEpochSecond());
+        }
+        return scanned;
     }
 
     /**
-     * Periodically refreshes loaded worlds that currently host players so newly entered arenas/dungeons get terrain coverage.
+     * Periodically refreshes loaded worlds that host players and have passed the 25-minute rescan cooldown.
      */
     public static List<DictUpsert> scanActiveWorlds(Plugin plugin, TrackingService tracking) {
-        CompiledConfig cfg = tracking.config();
         List<DictUpsert> out = new ArrayList<>();
-        File pluginsDir = plugin.getDataFolder().getParentFile();
-        Map<String, List<DictUpsert>> warpsByWorld = loadEssentialsWarps(pluginsDir, cfg);
+        Map<String, List<DictUpsert>> warpsByWorld = cachedWarpsByWorld;
+        long now = Instant.now().getEpochSecond();
 
         for (World world : Bukkit.getWorlds()) {
             if (world.getPlayers().isEmpty()) {
                 continue;
             }
-            out.addAll(scanWorld(tracking, world, warpsByWorld));
+            Long last = lastWorldScanEpochSec.get(world.getName());
+            if (last != null && (now - last) < ACTIVE_RESCAN_INTERVAL_SEC) {
+                continue;
+            }
+            List<DictUpsert> scanned = scanWorld(tracking, world, warpsByWorld);
+            if (!scanned.isEmpty()) {
+                lastWorldScanEpochSec.put(world.getName(), now);
+                out.addAll(scanned);
+            }
         }
         return out;
     }
@@ -231,14 +263,12 @@ public final class WorldMapScanner {
                         if (!world.isChunkLoaded(chunkX, chunkZ)) {
                             continue;
                         }
-                        ChunkSnapshot snap = world.getChunkAt(chunkX, chunkZ).getChunkSnapshot(true, false, false);
-                        int lx = Math.floorMod(blockX, 16);
-                        int lz = Math.floorMod(blockZ, 16);
-                        int highestY = snap.getHighestBlockYAt(lx, lz);
+                        int highestY = world.getHighestBlockYAt(blockX, blockZ);
                         if (highestY <= world.getMinHeight()) {
                             continue;
                         }
-                        Material mat = snap.getBlockType(lx, Math.max(world.getMinHeight(), Math.min(world.getMaxHeight() - 1, highestY)), lz);
+                        int clampedY = Math.max(world.getMinHeight(), Math.min(world.getMaxHeight() - 1, highestY));
+                        Material mat = world.getBlockAt(blockX, clampedY, blockZ).getType();
                         int tile = classifyMaterial(mat);
                         if (tile != TERRAIN_VOID) {
                             tiles.put(key, tile);

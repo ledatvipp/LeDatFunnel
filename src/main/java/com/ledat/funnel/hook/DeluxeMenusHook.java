@@ -96,9 +96,13 @@ public final class DeluxeMenusHook implements PluginHook {
                     if (ev.getClickedInventory() != ev.getView().getTopInventory()) {
                         return;
                     }
+                    ItemStack clicked = ev.getCurrentItem();
+                    if (clicked == null || clicked.getType().isAir()) {
+                        return;
+                    }
                     try {
                         String menuName = (String) getMenuName.invoke(topHolder);
-                        String itemTitle = extractItemDisplayName(ev.getCurrentItem());
+                        String itemTitle = extractItemDisplayName(clicked);
                         ctx.tracking().recordMenuClick(player, "dm", menuName, itemTitle);
                     } catch (Throwable t) {
                         ctx.bridge().warnThrottled(id(), t);
