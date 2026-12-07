@@ -41,4 +41,16 @@ class QuitClassifierTest {
         assertEquals(QuitReasonCode.NORMAL, QuitClassifier.classify(
                 new QuitSnapshot(400, false, false, false, false, true, true, true, false)));
     }
+
+    @Test
+    void classifiesServerKickReasons() {
+        assertEquals("kick:afk", QuitClassifier.classifyKickReason("You have been kicked for being AFK too long"));
+        assertEquals("kick:anticheat", QuitClassifier.classifyKickReason("GrimAC: Unfair advantage detected"));
+        assertEquals("kick:restart", QuitClassifier.classifyKickReason("Server is restarting, please rejoin!"));
+        assertEquals("kick:full", QuitClassifier.classifyKickReason("Server is full! Upgrade rank to join."));
+        assertEquals("kick:timeout", QuitClassifier.classifyKickReason("Timed out waiting for proxy packet"));
+        assertEquals("kick:spam", QuitClassifier.classifyKickReason("Disconnect.spam: Too many packets"));
+        assertEquals("kick:ban", QuitClassifier.classifyKickReason("Bạn đã bị cấm khỏi máy chủ"));
+        assertEquals("kick:other", QuitClassifier.classifyKickReason(null));
+    }
 }

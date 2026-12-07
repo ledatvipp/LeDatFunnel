@@ -607,6 +607,19 @@ public final class TrackingService {
         String quitWorld = loc.getWorld() != null ? loc.getWorld().getName() : session.currentWorldName;
         String quitCtx = (session.lastContextTag != null && (now - session.lastContextEpochSec) <= 300L)
                 ? session.lastContextTag : "";
+        if (quitCtx.isEmpty() || reasonCode == QuitReasonCode.RESOURCE_PACK_FAIL || reasonCode == QuitReasonCode.QUIT_AFTER_TUTORIAL_COMPLETE) {
+            if (reasonCode == QuitReasonCode.RESOURCE_PACK_FAIL) {
+                quitCtx = "rp_fail";
+            } else if (reasonCode == QuitReasonCode.QUIT_AFTER_TUTORIAL_COMPLETE) {
+                quitCtx = "quit_after_tutorial";
+            } else if (reasonCode == QuitReasonCode.KICKED_OR_TIMEOUT && quitCtx.isEmpty()) {
+                quitCtx = "kicked_or_timeout";
+            } else if (reasonCode == QuitReasonCode.QUIT_AFTER_PVP_DEATH && quitCtx.isEmpty()) {
+                quitCtx = "pvp_death";
+            } else if (reasonCode == QuitReasonCode.QUIT_AFTER_PVE_DEATH && quitCtx.isEmpty()) {
+                quitCtx = "pve_death";
+            }
+        }
         int clampedSecs = (int) Math.min(Integer.MAX_VALUE, sessionSecs);
         int clampedPing = Math.max(0, Math.min(65535, pingMs));
         String quitToken = PlayerSnapshotCodec.formatEntry(
@@ -638,6 +651,19 @@ public final class TrackingService {
         }
     }
 
+    /**
+     * Captures exact server kick category into both player quit context and friction counters.
+     */
+    public void handleKick(Player player, String plainReason) {
+        if (player == null || isExempt(player)) {
+            return;
+        }
+        String kickTag = QuitClassifier.classifyKickReason(plainReason);
+        setPlayerContext(player, kickTag);
+        String frictionKey = "friction:" + kickTag;
+        recordFeature(player, frictionKey, FeatureKind.FRICTION, FeatureRegistry.defaultDisplayName(frictionKey));
+    }
+
     public void handleResourcePackStatus(Player player, boolean failed, boolean loaded) {
         SessionState session = sessions.get(player.getUniqueId());
         if (session == null) {
@@ -645,6 +671,7 @@ public final class TrackingService {
         }
         if (failed) {
             session.resourcePackFailed = true;
+            setPlayerContext(player, "rp_fail");
             recordFeature(player, "friction:rp_fail", FeatureKind.FRICTION, "Lỗi tải Resource Pack");
         } else if (loaded) {
             session.resourcePackFailed = false;

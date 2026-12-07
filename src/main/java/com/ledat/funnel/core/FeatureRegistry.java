@@ -171,7 +171,15 @@ public final class FeatureRegistry {
             Map.entry("client:unknown", "Client: Không rõ"),
             Map.entry("milestone:first_craft", "Chế tạo vật phẩm đầu tiên"),
             Map.entry("milestone:xp_level_10", "Đạt mốc XP Level 10+"),
-            Map.entry("social:chat", "Tương tác chat cộng đồng")
+            Map.entry("social:chat", "Tương tác chat cộng đồng"),
+            Map.entry("friction:kick:afk", "Bị Kick do AFK quá lâu"),
+            Map.entry("friction:kick:anticheat", "Bị Anticheat Kick"),
+            Map.entry("friction:kick:restart", "Bị Kick do Restart / Bảo trì"),
+            Map.entry("friction:kick:full", "Bị Kick do Server đầy"),
+            Map.entry("friction:kick:timeout", "Bị Kick do Timeout / Mất kết nối"),
+            Map.entry("friction:kick:spam", "Bị Kick do Spam / Packet flood"),
+            Map.entry("friction:kick:ban", "Bị Kick do Lệnh cấm (Ban)"),
+            Map.entry("friction:kick:other", "Bị Server Kick (Khác)")
     );
 
     private FeatureRegistry() {

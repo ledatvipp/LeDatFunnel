@@ -3,6 +3,8 @@ package com.ledat.funnel.core;
 import com.ledat.funnel.model.DurationBucket;
 import com.ledat.funnel.model.QuitReasonCode;
 
+import java.util.Locale;
+
 /**
  * Pure classifier for session duration buckets and player exit reasons.
  */
@@ -81,5 +83,42 @@ public final class QuitClassifier {
             return QuitReasonCode.STUCK_IN_FUNNEL;
         }
         return QuitReasonCode.NORMAL;
+    }
+
+    /**
+     * Normalizes a server kick message into a bounded context key ({@code kick:<tag>})
+     * so player snapshots and friction telemetry pinpoint why a kick occurred.
+     */
+    public static String classifyKickReason(String rawReason) {
+        if (rawReason == null || rawReason.isBlank()) {
+            return "kick:other";
+        }
+        String low = rawReason.toLowerCase(Locale.ROOT);
+        if (low.contains("afk") || low.contains("idle") || low.contains("khong hoat dong") || low.contains("không hoạt động")) {
+            return "kick:afk";
+        }
+        if (low.contains("anticheat") || low.contains("cheat") || low.contains("hack")
+                || low.contains("killaura") || low.contains("grim") || low.contains("matrix")
+                || low.contains("vulcan") || low.contains("spartan") || low.contains("unfair")) {
+            return "kick:anticheat";
+        }
+        if (low.contains("restart") || low.contains("reboot") || low.contains("shutting down")
+                || low.contains("shutdown") || low.contains("maintenance") || low.contains("bảo trì")
+                || low.contains("bao tri") || low.contains("reloading")) {
+            return "kick:restart";
+        }
+        if (low.contains("server is full") || low.contains("server full") || low.contains("đã đầy") || low.contains("full slot")) {
+            return "kick:full";
+        }
+        if (low.contains("timed out") || low.contains("timeout") || low.contains("keepalive") || low.contains("readtimeout")) {
+            return "kick:timeout";
+        }
+        if (low.contains("spam") || low.contains("flood") || low.contains("packet")) {
+            return "kick:spam";
+        }
+        if (low.contains("ban") || low.contains("blacklist") || low.contains("bị cấm") || low.contains("bi cam")) {
+            return "kick:ban";
+        }
+        return "kick:other";
     }
 }

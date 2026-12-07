@@ -67,7 +67,10 @@ class FeatureRegistryTest {
                 "milestone:first_craft", "milestone:xp_level_10", "social:chat",
                 "topup_card", "topup_coupon", "topup_comeback", "topup_vip_tier",
                 "chuyenxu_gui_open", "chuyenxu_received",
-                "friction:chuyenxu_failed", "friction:chuyenxu_expired"
+                "friction:chuyenxu_failed", "friction:chuyenxu_expired",
+                "friction:kick:afk", "friction:kick:anticheat", "friction:kick:restart",
+                "friction:kick:full", "friction:kick:timeout", "friction:kick:spam",
+                "friction:kick:ban", "friction:kick:other"
         );
         for (String key : keys) {
             String clean = FeatureRegistry.sanitizeKey(key);
