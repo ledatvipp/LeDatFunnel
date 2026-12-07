@@ -2,6 +2,7 @@ package com.ledat.funnel.core;
 
 import com.ledat.funnel.model.FunnelDef;
 import com.ledat.funnel.model.FunnelMode;
+import com.ledat.funnel.model.HeatmapScopeMode;
 import com.ledat.funnel.model.StepDef;
 import com.ledat.funnel.model.TriggerType;
 import org.bukkit.Material;
@@ -98,8 +99,82 @@ public final class FunnelConfig {
             boolean grafanaExportOnEnable,
             String grafanaMysqlHost,
             String grafanaHost,
-            DatabaseConfig database
+            DatabaseConfig database,
+            HeatmapScopeMode heatmapScopeMode,
+            int heatmapSpawnRadiusBlocks,
+            int heatmapWarpRadiusBlocks,
+            Set<String> wildernessWorlds,
+            int highPingThresholdMs,
+            int deathLoopCount,
+            int worldBounceSeconds
     ) {
+        public CompiledConfig(
+                String serverId,
+                ZoneId timezone,
+                int flushSeconds,
+                int bufferMaxMinutes,
+                int reportCacheSeconds,
+                int minSample,
+                long timeCapSeconds,
+                long sessionAttemptTimeoutSeconds,
+                boolean startStepRequired,
+                String excludePermission,
+                boolean excludeNpcMetadata,
+                int spawnRadiusBlocks,
+                long deathQuitWindowSeconds,
+                Set<String> ignoredCommands,
+                boolean heatmapEnabled,
+                int heatmapSampleSeconds,
+                int defaultCellSize,
+                int defaultPresenceRadius,
+                int maxCellsPerWorldPerDay,
+                boolean trackKillHeatmap,
+                Set<String> blacklistWorlds,
+                Map<String, WorldHeatRule> worldHeatRules,
+                boolean maintenanceEnabled,
+                int keepHeatDays,
+                int keepFunnelDays,
+                int keepQuitDays,
+                int keepFeatureDays,
+                int keepEconDays,
+                int keepSegmentDays,
+                boolean segmentsEnabled,
+                boolean economyEnabled,
+                int maxEconSourcesPerDay,
+                Set<String> paidEconSources,
+                boolean featuresEnabled,
+                int maxFeaturesPerDay,
+                boolean trackUnknownCommands,
+                int maxUnknownCommandsPerDay,
+                boolean trackPerNpcFeature,
+                boolean trackPerMenuFeature,
+                boolean trackQuitContext,
+                boolean hooksAutoDetect,
+                Map<String, Boolean> hookToggles,
+                boolean tutorialEnabled,
+                List<String> tutorialInclude,
+                List<String> tutorialExclude,
+                boolean tutorialIncludeQuests,
+                Map<String, FunnelDef> funnels,
+                boolean grafanaExportOnEnable,
+                String grafanaMysqlHost,
+                String grafanaHost,
+                DatabaseConfig database
+        ) {
+            this(serverId, timezone, flushSeconds, bufferMaxMinutes, reportCacheSeconds, minSample,
+                    timeCapSeconds, sessionAttemptTimeoutSeconds, startStepRequired, excludePermission,
+                    excludeNpcMetadata, spawnRadiusBlocks, deathQuitWindowSeconds, ignoredCommands,
+                    heatmapEnabled, heatmapSampleSeconds, defaultCellSize, defaultPresenceRadius,
+                    maxCellsPerWorldPerDay, trackKillHeatmap, blacklistWorlds, worldHeatRules,
+                    maintenanceEnabled, keepHeatDays, keepFunnelDays, keepQuitDays, keepFeatureDays,
+                    keepEconDays, keepSegmentDays, segmentsEnabled, economyEnabled, maxEconSourcesPerDay, paidEconSources,
+                    featuresEnabled, maxFeaturesPerDay, trackUnknownCommands, maxUnknownCommandsPerDay,
+                    trackPerNpcFeature, trackPerMenuFeature, trackQuitContext, hooksAutoDetect,
+                    hookToggles, tutorialEnabled, tutorialInclude, tutorialExclude,
+                    tutorialIncludeQuests, funnels, grafanaExportOnEnable, grafanaMysqlHost, grafanaHost,
+                    database, HeatmapScopeMode.SPAWN_AND_WARPS, 192, 96,
+                    HeatmapScopePolicy.DEFAULT_WILDERNESS_WORLDS, 250, 3, 30);
+        }
         public CompiledConfig(
                 String serverId,
                 ZoneId timezone,
@@ -306,6 +381,9 @@ public final class FunnelConfig {
 
         int spawnRadiusBlocks = clampInt(yaml.getInt("churn.spawn-radius-blocks", 25), 5, 256, "config.yml > churn.spawn-radius-blocks", warnings);
         long deathQuitWindowSeconds = parseDurationSeconds(yaml.getString("churn.death-quit-window", "60s"), 60L, "config.yml > churn.death-quit-window", errors);
+        int highPingThresholdMs = clampInt(yaml.getInt("churn.high-ping-ms", 250), 50, 2000, "config.yml > churn.high-ping-ms", warnings);
+        int deathLoopCount = clampInt(yaml.getInt("churn.death-loop-count", 3), 2, 10, "config.yml > churn.death-loop-count", warnings);
+        int worldBounceSeconds = clampInt(yaml.getInt("churn.world-bounce-seconds", 30), 5, 120, "config.yml > churn.world-bounce-seconds", warnings);
         Set<String> ignoredCommands = new HashSet<>();
         for (String cmd : yaml.getStringList("churn.ignored-commands")) {
             if (cmd != null && !cmd.isBlank()) {
@@ -315,16 +393,37 @@ public final class FunnelConfig {
         }
 
         boolean heatmapEnabled = yaml.getBoolean("heatmap.enabled", true);
+        HeatmapScopeMode heatmapScopeMode = HeatmapScopeMode.SPAWN_AND_WARPS;
+        String scopeRaw = yaml.getString("heatmap.scope-mode", "spawn-and-warps");
+        try {
+            heatmapScopeMode = HeatmapScopeMode.fromConfig(scopeRaw);
+        } catch (IllegalArgumentException ex) {
+            errors.add("config.yml > heatmap.scope-mode: " + ex.getMessage());
+        }
         int heatmapSampleSeconds = clampInt(yaml.getInt("heatmap.sample-seconds", 30), 5, 300, "config.yml > heatmap.sample-seconds", warnings);
         int defaultCellSize = clampInt(yaml.getInt("heatmap.default-cell-size", 16), 2, 128, "config.yml > heatmap.default-cell-size", warnings);
-        int defaultPresenceRadius = yaml.getInt("heatmap.default-presence-radius", 512);
+        int defaultPresenceRadius = yaml.getInt("heatmap.default-presence-radius", 192);
         if (defaultPresenceRadius < -1) {
             warnings.add("config.yml > heatmap.default-presence-radius: clamped to -1 (unlimited)");
             defaultPresenceRadius = -1;
         }
-        int maxCellsPerWorldPerDay = clampInt(yaml.getInt("heatmap.max-cells-per-world-per-day", 4000), 100, 45_000, "config.yml > heatmap.max-cells-per-world-per-day", warnings);
+        int heatmapSpawnRadiusBlocks = clampInt(yaml.getInt("heatmap.spawn-radius-blocks", 192), 32, 1024, "config.yml > heatmap.spawn-radius-blocks", warnings);
+        int heatmapWarpRadiusBlocks = clampInt(yaml.getInt("heatmap.warp-radius-blocks", 96), 16, 512, "config.yml > heatmap.warp-radius-blocks", warnings);
+        int maxCellsPerWorldPerDay = clampInt(yaml.getInt("heatmap.max-cells-per-world-per-day", 600), 100, 45_000, "config.yml > heatmap.max-cells-per-world-per-day", warnings);
         boolean trackKillHeatmap = yaml.getBoolean("heatmap.track-kill", false);
         Set<String> blacklistWorlds = Set.copyOf(yaml.getStringList("heatmap.blacklist-worlds"));
+        Set<String> wildernessWorlds;
+        if (!yaml.contains("heatmap.wilderness-worlds")) {
+            wildernessWorlds = HeatmapScopePolicy.DEFAULT_WILDERNESS_WORLDS;
+        } else {
+            Set<String> parsedWilderness = new HashSet<>();
+            for (String w : yaml.getStringList("heatmap.wilderness-worlds")) {
+                if (w != null && !w.isBlank()) {
+                    parsedWilderness.add(w.trim().toLowerCase(Locale.ROOT));
+                }
+            }
+            wildernessWorlds = Collections.unmodifiableSet(parsedWilderness);
+        }
 
         Map<String, WorldHeatRule> worldHeatRules = new HashMap<>();
         ConfigurationSection worldsSec = yaml.getConfigurationSection("heatmap.worlds");
@@ -482,7 +581,14 @@ public final class FunnelConfig {
                 grafanaExportOnEnable,
                 grafanaMysqlHost,
                 grafanaHost,
-                databaseCfg
+                databaseCfg,
+                heatmapScopeMode,
+                heatmapSpawnRadiusBlocks,
+                heatmapWarpRadiusBlocks,
+                wildernessWorlds,
+                highPingThresholdMs,
+                deathLoopCount,
+                worldBounceSeconds
         );
         return new CompileResult(cfg, List.of(), Collections.unmodifiableList(warnings));
     }

@@ -74,7 +74,7 @@ public final class LuckPermsHook implements PluginHook {
                     }
                     Player player = Bukkit.getPlayerExact(targetName);
                     if (player != null && player.isOnline()) {
-                        recordGroupGrant(ctx, player, group);
+                        ctx.runOnPlayerMain(player, p -> recordGroupGrant(ctx, p, group));
                     }
                 },
                 ctx.plugin(),

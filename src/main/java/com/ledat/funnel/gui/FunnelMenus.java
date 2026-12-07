@@ -1030,20 +1030,26 @@ public final class FunnelMenus {
 
         int x = entry.centerX();
         int z = entry.centerZ();
-        Location safeLoc = computeSafeLocation(world, x, z);
 
-        platform.scheduler().scoped(plugin).runEntityLater(player, player::closeInventory, 1L);
-        platform.scheduler().scoped(plugin).teleportAsync(player, safeLoc).thenAccept(ok -> {
-            if (Boolean.TRUE.equals(ok)) {
-                platform.scheduler().scoped(plugin).runOnlinePlayer(player.getUniqueId(), online -> {
-                    SoundPalette.TELEPORT.play(platform, plugin, online);
-                    platform.languages().send(online, plugin, "heatmap.teleported", Map.of(
-                            "world", worldName,
-                            "x", String.valueOf(x),
-                            "z", String.valueOf(z)
-                    ));
-                });
-            }
+        tracking.foliaBridge().runAtEntityLater(player, player::closeInventory, 1L);
+        Location probe = new Location(world, x + 0.5, Math.max(world.getMinHeight() + 1, 64), z + 0.5);
+        tracking.foliaBridge().runAtLocation(probe, () -> {
+            Location safeLoc = computeSafeLocation(world, x, z);
+            tracking.foliaBridge().teleportAsync(player, safeLoc).thenAccept(ok -> {
+                if (Boolean.TRUE.equals(ok)) {
+                    tracking.foliaBridge().runAtEntity(player, () -> {
+                        if (!player.isOnline()) {
+                            return;
+                        }
+                        SoundPalette.TELEPORT.play(platform, plugin, player);
+                        platform.languages().send(player, plugin, "heatmap.teleported", Map.of(
+                                "world", worldName,
+                                "x", String.valueOf(x),
+                                "z", String.valueOf(z)
+                        ));
+                    });
+                }
+            });
         });
         return true;
     }

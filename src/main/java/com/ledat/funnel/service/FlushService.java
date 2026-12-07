@@ -200,7 +200,9 @@ public final class FlushService {
                 dictCache.size(),
                 consecutiveFailures.get(),
                 c.droppedOnOverflow(),
-                lastError.isBlank() ? "none" : lastError
+                lastError.isBlank() ? "none" : lastError,
+                tracking.foliaBridge().schedulerModeName(),
+                tracking.config().heatmapScopeMode().id()
         );
     }
 

@@ -1,5 +1,6 @@
 package com.ledat.funnel.service;
 
+import com.ledat.funnel.core.ClientBrandClassifier;
 import com.ledat.funnel.core.Counters;
 import com.ledat.funnel.core.EconAttribution;
 import com.ledat.funnel.core.FeatureRegistry;
@@ -7,6 +8,7 @@ import com.ledat.funnel.core.FunnelConfig.CompiledConfig;
 import com.ledat.funnel.core.FunnelConfig.WorldHeatRule;
 import com.ledat.funnel.core.FunnelRules;
 import com.ledat.funnel.core.HeatmapMath;
+import com.ledat.funnel.core.HeatmapScopePolicy;
 import com.ledat.funnel.core.MenuEconCatalog;
 import com.ledat.funnel.core.MenuEconCatalog.CatalogEntry;
 import com.ledat.funnel.core.PlayerPdcCodec;
@@ -51,7 +53,9 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
@@ -105,25 +109,31 @@ public final class TrackingService {
         int pdcVersionRead;
         long lastWrittenPdcCrc;
         long lastPdcFlushEpochSec;
-        long lastSampledEpochSec;
+        volatile long lastSampledEpochSec;
         boolean activeMinuteCountedToday;
         long lastActiveMinuteMarkEpochSec;
-        String lastContextTag;
-        long lastContextEpochSec;
-        String lastMenuType;
-        String lastMenuName;
-        String lastMenuItemDisplay;
-        long lastMenuClickMs;
+        volatile String lastContextTag;
+        volatile long lastContextEpochSec;
+        volatile String lastMenuType;
+        volatile String lastMenuName;
+        volatile String lastMenuItemDisplay;
+        volatile long lastMenuClickMs;
 
         boolean movedFromSpawn;
         boolean engaged;
         boolean usedMenuOrCmd;
         boolean earlyDeath;
-        boolean m5Committed;
+        volatile boolean m5Committed;
         boolean resourcePackFailed;
         long lastDeathEpochSec;
         boolean lastDeathByPvp;
+        int recentDeathCount;
+        long deathWindowStartEpochSec;
         long tutorialCompletedEpochSec;
+        String currentWorldName;
+        long currentWorldEnterEpochSec;
+        volatile boolean chattedThisSession;
+        volatile boolean clientBrandRecorded;
 
         String activeFunnelFullName;
         int activeStep;
@@ -184,6 +194,7 @@ public final class TrackingService {
     private volatile CompiledConfig config;
     private volatile EnumMap<TriggerType, List<IndexedStep>> triggerIndex = new EnumMap<>(TriggerType.class);
     private volatile HookManager hookManager;
+    private volatile FoliaBridge foliaBridge = FoliaBridge.noop();
     private volatile Predicate<UUID> fakePlayerPredicate;
     private volatile Predicate<Player> bedrockPredicate;
 
@@ -197,6 +208,14 @@ public final class TrackingService {
 
     public void setHookManager(HookManager hookManager) {
         this.hookManager = hookManager;
+    }
+
+    public void setFoliaBridge(FoliaBridge foliaBridge) {
+        this.foliaBridge = foliaBridge != null ? foliaBridge : FoliaBridge.noop();
+    }
+
+    public FoliaBridge foliaBridge() {
+        return foliaBridge;
     }
 
     public int activeHookCount() {
@@ -434,6 +453,8 @@ public final class TrackingService {
         int staggerMod = Math.max(1, cfg.heatmapSampleSeconds());
         session.lastSampledEpochSec = now - Math.floorMod(player.getUniqueId().hashCode(), staggerMod);
         session.tutorialCompletedEpochSec = pdc.tutorialDoneEpoch();
+        session.currentWorldName = loc.getWorld() != null ? loc.getWorld().getName() : "";
+        session.currentWorldEnterEpochSec = now;
         session.pdcDirty = dirty;
         if (!isNewPlayer || (profileFlags & PlayerPdcCodec.BIT_M5_COMMITTED) != 0) {
             session.m5Committed = true;
@@ -467,6 +488,12 @@ public final class TrackingService {
         if (hm != null) {
             hm.pollPlayer(player);
         }
+        // Delay 40 ticks so Paper/Geyser receives the client brand channel packet cleanly.
+        foliaBridge.runAtEntityLater(player, () -> {
+            if (player.isOnline()) {
+                recordClientBrandIfNeeded(player);
+            }
+        }, 40L);
     }
 
     public void handleQuit(Player player, PlayerQuitEvent.QuitReason quitReason) {
@@ -485,10 +512,20 @@ public final class TrackingService {
         long sessionSecs = Math.max(0L, now - session.joinEpochSec);
 
         recordActiveMinutesIfDue(cfg, session, today, now, true);
+        checkWorldBounce(player, session, cfg, now, true);
 
         boolean kickedOrTimeout = quitReason == PlayerQuitEvent.QuitReason.KICKED
                 || quitReason == PlayerQuitEvent.QuitReason.TIMED_OUT
                 || quitReason == PlayerQuitEvent.QuitReason.ERRONEOUS_STATE;
+        if (player.isDead()) {
+            recordFeature(player, "friction:quit_on_death_screen", FeatureKind.FRICTION,
+                    FeatureRegistry.defaultDisplayName("friction:quit_on_death_screen"));
+        }
+        int pingMs = player.getPing();
+        if (pingMs >= cfg.highPingThresholdMs() && (sessionSecs <= 900L || kickedOrTimeout)) {
+            recordFeature(player, "friction:high_ping_quit", FeatureKind.FRICTION,
+                    FeatureRegistry.defaultDisplayName("friction:high_ping_quit"));
+        }
         boolean diedRecently = session.lastDeathEpochSec > 0
                 && (now - session.lastDeathEpochSec) <= cfg.deathQuitWindowSeconds();
         boolean diedPvp = diedRecently && session.lastDeathByPvp;
@@ -576,9 +613,67 @@ public final class TrackingService {
         if (session == null) {
             return;
         }
+        long now = Instant.now().getEpochSecond();
+        checkWorldBounce(player, session, config, now, false);
+        session.currentWorldName = newWorldName != null ? newWorldName : "";
+        session.currentWorldEnterEpochSec = now;
         session.movedFromSpawn = true;
         tagWorldBehavior(player, session, newWorldName);
         triggerByType(player, TriggerType.WORLD_ENTER, newWorldName, null, 0);
+    }
+
+    public void handleCraftItem(Player player) {
+        if (player == null) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        session.engaged = true;
+        recordFeature(player, "milestone:first_craft", FeatureKind.ADOPTION,
+                FeatureRegistry.defaultDisplayName("milestone:first_craft"));
+        triggerByType(player, TriggerType.CRAFT_ITEM, null, null, 0);
+    }
+
+    public void handleLevelUp(Player player, int newLevel) {
+        if (player == null) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        session.engaged = true;
+        if (newLevel >= 10) {
+            recordFeature(player, "milestone:xp_level_10", FeatureKind.ADOPTION,
+                    FeatureRegistry.defaultDisplayName("milestone:xp_level_10"));
+        }
+        triggerByType(player, TriggerType.LEVEL_UP, null, null, 0);
+    }
+
+    public boolean shouldProcessChat(UUID uuid) {
+        if (uuid == null) {
+            return false;
+        }
+        SessionState session = sessions.get(uuid);
+        return session != null && !session.chattedThisSession;
+    }
+
+    public void handleFirstChat(Player player) {
+        if (player == null || isExempt(player)) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null || session.chattedThisSession) {
+            return;
+        }
+        session.chattedThisSession = true;
+        session.engaged = true;
+        updatePlayerProfile(player, PlayerPdcCodec.BIT_SOCIAL_PLAYER, 0);
+        recordFeature(player, "social:chat", FeatureKind.ADOPTION,
+                FeatureRegistry.defaultDisplayName("social:chat"));
+        triggerByType(player, TriggerType.CHAT, null, null, 0);
     }
 
     public void handleBlockBreak(Player player) {
@@ -622,10 +717,22 @@ public final class TrackingService {
 
     public void handlePlayerDeath(Player victim, boolean byPvp) {
         long now = Instant.now().getEpochSecond();
+        CompiledConfig cfg = config;
         SessionState session = sessions.get(victim.getUniqueId());
         if (session != null) {
             session.lastDeathEpochSec = now;
             session.lastDeathByPvp = byPvp;
+            if (session.deathWindowStartEpochSec == 0L || (now - session.deathWindowStartEpochSec) > 300L) {
+                session.deathWindowStartEpochSec = now;
+                session.recentDeathCount = 1;
+            } else {
+                session.recentDeathCount++;
+                if (session.recentDeathCount >= cfg.deathLoopCount()) {
+                    recordFeature(victim, "friction:death_loop", FeatureKind.FRICTION,
+                            FeatureRegistry.defaultDisplayName("friction:death_loop"));
+                    setPlayerContext(victim, byPvp ? "death_loop_pvp" : "death_loop_pve");
+                }
+            }
             if (byPvp) {
                 updatePlayerProfile(victim, PlayerPdcCodec.BIT_PVP_PLAYER, 0);
             }
@@ -634,7 +741,7 @@ public final class TrackingService {
             }
             triggerByType(victim, TriggerType.DEATH, null, null, 0);
         }
-        int today = RetentionMath.day(now, config.timezone());
+        int today = RetentionMath.day(now, cfg.timezone());
         recordHeatPoint(victim.getLocation(), today, HeatLayer.DEATH, false);
     }
 
@@ -861,6 +968,8 @@ public final class TrackingService {
     /**
      * Staggered sampler tick running every 2 seconds (40 ticks) so 50-100+ player servers
      * never spike a single server tick when polling hooks or sampling heatmap cells.
+     *
+     * <p>On Folia, per-player Bukkit/PDC/Location access is always dispatched to the player's owning entity thread.</p>
      */
     public void tickSamplerSlice() {
         CompiledConfig cfg = config;
@@ -875,42 +984,32 @@ public final class TrackingService {
         }
         int sliceBudget = Math.max(8, (totalOnline + 11) / 12);
         int processedSamples = 0;
-        HookManager hm = this.hookManager;
-        Map<World, Location> spawnCache = cfg.heatmapEnabled() ? new HashMap<>(8) : Map.of();
+        FoliaBridge bridge = this.foliaBridge;
+        boolean folia = bridge.isFolia();
+        Map<World, Location> spawnCache = (!folia && cfg.heatmapEnabled()) ? new HashMap<>(8) : Map.of();
 
         for (Player player : online) {
             SessionState session = sessions.get(player.getUniqueId());
-            if (session == null || isExempt(player)) {
+            if (session == null) {
                 continue;
             }
-            if (session.newPlayer && !session.m5Committed) {
-                updateMovedFromSpawn(player, session, cfg);
-                if (now - session.joinEpochSec >= FIVE_MINUTES_SECONDS) {
-                    commitFirstFiveMinutes(session, cfg);
-                }
-            }
-            if (session.lastCheckedDay != today) {
-                rolloverSessionDay(cfg, session, today);
-            }
-            if ((now - session.lastSampledEpochSec) < sampleIntervalSec || processedSamples >= sliceBudget) {
+            boolean needsFullSample = (now - session.lastSampledEpochSec) >= sampleIntervalSec && processedSamples < sliceBudget;
+            boolean needsQuickCheck = (session.newPlayer && !session.m5Committed) || session.lastCheckedDay != today;
+            if (!needsFullSample && !needsQuickCheck) {
                 continue;
             }
-            session.lastSampledEpochSec = now;
-            processedSamples++;
-
-            if (hm != null) {
-                hm.pollPlayer(player);
+            if (needsFullSample) {
+                session.lastSampledEpochSec = now;
+                processedSamples++;
             }
-            recordActiveMinutesIfDue(cfg, session, today, now, false);
-            if (session.pdcDirty) {
-                flushPdc(player, session, false, now);
-            }
-            int elapsedMinutes = (int) ((now - session.joinEpochSec) / 60L);
-            if (elapsedMinutes > 0) {
-                triggerPlaytime(player, session, elapsedMinutes);
-            }
-            if (cfg.heatmapEnabled()) {
-                recordHeatPoint(player.getLocation(), today, HeatLayer.PRESENCE, true, spawnCache);
+            if (folia) {
+                bridge.runAtEntity(player, () -> {
+                    if (player.isOnline()) {
+                        samplePlayerOnEntityThread(player, now, today, needsFullSample, null);
+                    }
+                });
+            } else {
+                samplePlayerOnEntityThread(player, now, today, needsFullSample, spawnCache);
             }
         }
     }
@@ -922,38 +1021,69 @@ public final class TrackingService {
         CompiledConfig cfg = config;
         long now = Instant.now().getEpochSecond();
         int today = RetentionMath.day(now, cfg.timezone());
+        FoliaBridge bridge = this.foliaBridge;
+        boolean folia = bridge.isFolia();
+        Map<World, Location> spawnCache = (!folia && cfg.heatmapEnabled()) ? new HashMap<>(8) : Map.of();
 
-        HookManager hm = this.hookManager;
-        Map<World, Location> spawnCache = cfg.heatmapEnabled() ? new HashMap<>(8) : Map.of();
         for (Player player : Bukkit.getOnlinePlayers()) {
             SessionState session = sessions.get(player.getUniqueId());
-            if (session == null || isExempt(player)) {
+            if (session == null) {
                 continue;
             }
             session.lastSampledEpochSec = now;
-            if (hm != null) {
-                hm.pollPlayer(player);
+            if (folia) {
+                bridge.runAtEntity(player, () -> {
+                    if (player.isOnline()) {
+                        samplePlayerOnEntityThread(player, now, today, true, null);
+                    }
+                });
+            } else {
+                samplePlayerOnEntityThread(player, now, today, true, spawnCache);
             }
-            if (session.newPlayer && !session.m5Committed) {
-                updateMovedFromSpawn(player, session, cfg);
-                if (now - session.joinEpochSec >= FIVE_MINUTES_SECONDS) {
-                    commitFirstFiveMinutes(session, cfg);
-                }
+        }
+    }
+
+    private void samplePlayerOnEntityThread(
+            Player player,
+            long now,
+            int today,
+            boolean fullSample,
+            Map<World, Location> spawnCache
+    ) {
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null || isExempt(player)) {
+            return;
+        }
+        CompiledConfig cfg = config;
+        if (session.newPlayer && !session.m5Committed) {
+            updateMovedFromSpawn(player, session, cfg);
+            if (now - session.joinEpochSec >= FIVE_MINUTES_SECONDS) {
+                commitFirstFiveMinutes(session, cfg);
             }
-            if (session.lastCheckedDay != today) {
-                rolloverSessionDay(cfg, session, today);
-            }
-            recordActiveMinutesIfDue(cfg, session, today, now, false);
-            if (session.pdcDirty) {
-                flushPdc(player, session, false, now);
-            }
-            int elapsedMinutes = (int) ((now - session.joinEpochSec) / 60L);
-            if (elapsedMinutes > 0) {
-                triggerPlaytime(player, session, elapsedMinutes);
-            }
-            if (cfg.heatmapEnabled()) {
-                recordHeatPoint(player.getLocation(), today, HeatLayer.PRESENCE, true, spawnCache);
-            }
+        }
+        if (session.lastCheckedDay != today) {
+            rolloverSessionDay(cfg, session, today);
+        }
+        if (!fullSample) {
+            return;
+        }
+        HookManager hm = this.hookManager;
+        if (hm != null) {
+            hm.pollPlayer(player);
+        }
+        if (!session.clientBrandRecorded) {
+            recordClientBrandIfNeeded(player);
+        }
+        recordActiveMinutesIfDue(cfg, session, today, now, false);
+        if (session.pdcDirty) {
+            flushPdc(player, session, false, now);
+        }
+        int elapsedMinutes = (int) ((now - session.joinEpochSec) / 60L);
+        if (elapsedMinutes > 0) {
+            triggerPlaytime(player, session, elapsedMinutes);
+        }
+        if (cfg.heatmapEnabled()) {
+            recordHeatPoint(player.getLocation(), today, HeatLayer.PRESENCE, true, spawnCache);
         }
     }
 
@@ -983,6 +1113,8 @@ public final class TrackingService {
         CompiledConfig cfg = config;
         long now = Instant.now().getEpochSecond();
         int today = RetentionMath.day(now, cfg.timezone());
+        FoliaBridge bridge = this.foliaBridge;
+        boolean folia = bridge.isFolia();
         for (Player player : Bukkit.getOnlinePlayers()) {
             SessionState session = sessions.remove(player.getUniqueId());
             if (session == null) {
@@ -992,11 +1124,14 @@ public final class TrackingService {
             recordActiveMinutesIfDue(cfg, session, today, now, true);
             long sessionSecs = Math.max(0L, now - session.joinEpochSec);
             recordSegmentSessionEnd(cfg, session, today, sessionSecs, false);
+            boolean canTouchEntity = !folia || bridge.isOwnedByCurrentRegion(player);
             if (session.newPlayer && !session.m5Committed) {
-                updateMovedFromSpawn(player, session, cfg);
+                if (canTouchEntity) {
+                    updateMovedFromSpawn(player, session, cfg);
+                }
                 commitFirstFiveMinutes(session, cfg);
             }
-            if (session.pdcDirty) {
+            if (session.pdcDirty && canTouchEntity) {
                 flushPdc(player, session, true, now);
             }
         }
@@ -1288,15 +1423,23 @@ public final class TrackingService {
         if (cfg.blacklistWorlds().contains(worldName)) {
             return;
         }
-        WorldHeatRule rule = cfg.heatRuleFor(worldName);
-        if (checkPresenceRadius && rule.presenceRadius() >= 0) {
-            Location spawn = spawnCache != null
-                    ? spawnCache.computeIfAbsent(world, World::getSpawnLocation)
-                    : world.getSpawnLocation();
-            if (!HeatmapMath.withinRadius(loc.getX(), loc.getZ(), spawn.getX(), spawn.getZ(), rule.presenceRadius())) {
-                return;
-            }
+        Location spawn = spawnCache != null
+                ? spawnCache.computeIfAbsent(world, World::getSpawnLocation)
+                : world.getSpawnLocation();
+        List<int[]> warpCoords = WorldMapScanner.cachedWarpCoords(worldName);
+        if (!HeatmapScopePolicy.isPointAllowed(
+                cfg,
+                worldName,
+                loc.getX(),
+                loc.getZ(),
+                spawn.getX(),
+                spawn.getZ(),
+                warpCoords,
+                checkPresenceRadius
+        )) {
+            return;
         }
+        WorldHeatRule rule = cfg.heatRuleFor(worldName);
         int cx = HeatmapMath.cellCoord(loc.getBlockX(), rule.cellSize());
         int cz = HeatmapMath.cellCoord(loc.getBlockZ(), rule.cellSize());
         counters.recordHeat(cfg.fullWorldName(worldName), day, layer.id(), cx, cz, 1L);
@@ -1562,18 +1705,119 @@ public final class TrackingService {
     public int migrateOnlinePdc() {
         long now = Instant.now().getEpochSecond();
         int migrated = 0;
+        FoliaBridge bridge = this.foliaBridge;
+        boolean folia = bridge.isFolia();
         for (Player player : Bukkit.getOnlinePlayers()) {
             SessionState session = sessions.get(player.getUniqueId());
-            if (session == null || isExempt(player)) {
+            if (session == null) {
                 continue;
             }
             if (session.pdcDirty || session.pdcVersionRead < PlayerPdcCodec.VERSION) {
-                session.pdcDirty = true;
-                flushPdc(player, session, true, now);
                 migrated++;
+                if (folia) {
+                    bridge.runAtEntity(player, () -> {
+                        if (player.isOnline() && !isExempt(player)) {
+                            SessionState current = sessions.get(player.getUniqueId());
+                            if (current != null) {
+                                current.pdcDirty = true;
+                                flushPdc(player, current, true, Instant.now().getEpochSecond());
+                            }
+                        }
+                    });
+                } else if (!isExempt(player)) {
+                    session.pdcDirty = true;
+                    flushPdc(player, session, true, now);
+                }
             }
         }
         return migrated;
+    }
+
+    public void migrateOnlinePdcAsync(Consumer<Integer> onComplete) {
+        FoliaBridge bridge = this.foliaBridge;
+        if (!bridge.isFolia()) {
+            int count = migrateOnlinePdc();
+            if (onComplete != null) {
+                onComplete.accept(count);
+            }
+            return;
+        }
+        List<Player> targets = new ArrayList<>();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            SessionState session = sessions.get(player.getUniqueId());
+            if (session != null && (session.pdcDirty || session.pdcVersionRead < PlayerPdcCodec.VERSION)) {
+                targets.add(player);
+            }
+        }
+        if (targets.isEmpty()) {
+            if (onComplete != null) {
+                onComplete.accept(0);
+            }
+            return;
+        }
+        AtomicInteger remaining = new AtomicInteger(targets.size());
+        AtomicInteger migratedCount = new AtomicInteger(0);
+        for (Player target : targets) {
+            bridge.runAtEntity(target, () -> {
+                if (target.isOnline() && !isExempt(target)) {
+                    SessionState s = sessions.get(target.getUniqueId());
+                    if (s != null && (s.pdcDirty || s.pdcVersionRead < PlayerPdcCodec.VERSION)) {
+                        s.pdcDirty = true;
+                        flushPdc(target, s, true, Instant.now().getEpochSecond());
+                        migratedCount.incrementAndGet();
+                    }
+                }
+                if (remaining.decrementAndGet() == 0 && onComplete != null) {
+                    onComplete.accept(migratedCount.get());
+                }
+            });
+        }
+    }
+
+    private void recordClientBrandIfNeeded(Player player) {
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null || session.clientBrandRecorded || isExempt(player)) {
+            return;
+        }
+        boolean isBedrock = (session.profileFlags & PlayerPdcCodec.BIT_BEDROCK) != 0
+                || (bedrockPredicate != null && bedrockPredicate.test(player));
+        String brand = player.getClientBrandName();
+        if (!isBedrock && (brand == null || brand.isBlank())) {
+            return;
+        }
+        session.clientBrandRecorded = true;
+        String key = ClientBrandClassifier.classify(brand, isBedrock);
+        recordFeature(player, key, FeatureKind.ADOPTION, FeatureRegistry.defaultDisplayName(key));
+    }
+
+    private void checkWorldBounce(
+            Player player,
+            SessionState session,
+            CompiledConfig cfg,
+            long now,
+            boolean quitting
+    ) {
+        String prevWorld = session.currentWorldName;
+        if (prevWorld == null || prevWorld.isBlank() || session.currentWorldEnterEpochSec <= 0L) {
+            return;
+        }
+        if (isHubOrSpawnWorld(prevWorld)) {
+            return;
+        }
+        long stayedSec = now - session.currentWorldEnterEpochSec;
+        if (stayedSec >= 1L && stayedSec <= cfg.worldBounceSeconds()) {
+            recordFeature(player, "friction:world_bounce", FeatureKind.FRICTION,
+                    FeatureRegistry.defaultDisplayName("friction:world_bounce"));
+            if (quitting) {
+                setPlayerContext(player, "bounce_" + FeatureRegistry.sanitizeKey(prevWorld));
+            }
+        }
+    }
+
+    private static boolean isHubOrSpawnWorld(String worldName) {
+        String low = worldName.toLowerCase(Locale.ROOT);
+        return low.equals("spawn") || low.equals("lobby") || low.equals("hub")
+                || low.equals("world") || low.startsWith("spawn_") || low.startsWith("lobby");
     }
 
     private void refreshActiveUnfinishedFunnel(SessionState session, CompiledConfig cfg) {

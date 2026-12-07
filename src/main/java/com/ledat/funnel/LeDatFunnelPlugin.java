@@ -14,6 +14,7 @@ import com.ledat.funnel.listener.GameplayTriggerListener;
 import com.ledat.funnel.listener.SessionListener;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.service.FlushService;
+import com.ledat.funnel.service.FoliaBridge;
 import com.ledat.funnel.service.GrafanaExporter;
 import com.ledat.funnel.service.MaintenanceService;
 import com.ledat.funnel.service.ReportService;
@@ -33,10 +34,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 import vn.ledat.platform.api.LeDatPlatformApi;
 import vn.ledat.platform.api.LeDatPlatformProvider;
 import vn.ledat.platform.api.database.DatabaseProvider;
-import vn.ledat.platform.api.scheduler.LeDatScheduler;
 
 import java.io.File;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -44,10 +43,11 @@ import java.util.concurrent.TimeUnit;
  */
 public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
 
-    private static final int CONFIG_VERSION = 5;
+    private static final int CONFIG_VERSION = 6;
 
     private HookManager hookManager;
     private LeDatPlatformApi platform;
+    private FoliaBridge foliaBridge;
     private DatabaseProvider activeDatabase;
     private boolean ownsDedicatedDatabase;
     private TrackingService trackingService;
@@ -105,7 +105,9 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
                 cfg.maxEconSourcesPerDay()
         );
         FunnelRepository repository = new FunnelRepository(activeDatabase);
+        foliaBridge = new FoliaBridge(this, platform);
         trackingService = new TrackingService(this, cfg, counters);
+        trackingService.setFoliaBridge(foliaBridge);
         flushService = new FlushService(this, trackingService, repository);
         maintenanceService = new MaintenanceService(this, platform, trackingService, repository);
         ReportService reportService = new ReportService(trackingService, repository);
@@ -141,25 +143,21 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         new FunnelCommand(this, platform, trackingService, flushService, repository, reportService, funnelMenus, grafanaExporter, hookManager).register();
         Bukkit.getServicesManager().register(FunnelApi.class, this, this, ServicePriority.Normal);
 
-        LeDatScheduler.ScopedScheduler scheduler = platform.scheduler().scoped(this);
-        // Staggered 2-second sampler slices distribute heatmap/hook CPU evenly across ticks at 50-100+ players.
-        scheduler.runGlobalRepeating(trackingService::tickSamplerSlice, 40L, 40L);
+        // Staggered 2-second sampler slices distribute heatmap/hook CPU evenly across entity threads on Folia & Paper.
+        foliaBridge.runTimer(trackingService::tickSamplerSlice, 40L, 40L);
 
         long flushTicks = cfg.flushSeconds() * 20L;
-        scheduler.runAsyncRepeating("funnel-flush", () -> flushService.flushNow(), flushTicks, flushTicks);
+        foliaBridge.runTimerAsync(() -> flushService.flushNow(), flushTicks, flushTicks);
 
         long maintenanceTicks = 24L * 60L * 60L * 20L;
-        scheduler.runAsyncRepeating("funnel-maintenance", maintenanceService::runCleanup, 1200L, maintenanceTicks);
+        foliaBridge.runTimerAsync(maintenanceService::runCleanup, 1200L, maintenanceTicks);
 
-        // Load DeluxeMenus/zMenu YAML catalog and Essentials warps asynchronously before main-thread world scans.
-        scheduler.runAsyncLater("funnel-menu-catalog", () -> {
+        // Load DeluxeMenus/zMenu YAML catalog and Essentials warps asynchronously before focal world scans.
+        foliaBridge.runLaterAsync(() -> {
             trackingService.reloadMenuCatalog(pluginsDir);
             WorldMapScanner.refreshWarpsAsync(pluginsDir, trackingService.config());
         }, 40L);
-        scheduler.runGlobalLater(() -> {
-            List<WorldMapScanner.DictUpsert> mapEntries = WorldMapScanner.scanLoadedWorlds(this, trackingService);
-            flushService.registerWorldMapMetadata(mapEntries);
-        }, 200L);
+        foliaBridge.runLater(() -> WorldMapScanner.scanLoadedWorldsAsync(this, foliaBridge, trackingService, flushService), 200L);
         pm.registerEvents(new Listener() {
             @EventHandler
             public void onWorldLoad(WorldLoadEvent event) {
@@ -167,21 +165,23 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
                 if (trackingService.config().blacklistWorlds().contains(loaded.getName())) {
                     return;
                 }
-                scheduler.runGlobalLater(() -> {
-                    List<WorldMapScanner.DictUpsert> entries = WorldMapScanner.scanSingleWorld(LeDatFunnelPlugin.this, trackingService, loaded);
-                    flushService.registerWorldMapMetadata(entries);
-                }, 60L);
+                foliaBridge.runLater(
+                        () -> WorldMapScanner.scanSingleWorldAsync(LeDatFunnelPlugin.this, foliaBridge, trackingService, flushService, loaded),
+                        60L
+                );
             }
         }, this);
-        scheduler.runAsyncRepeating("funnel-warp-refresh",
+        foliaBridge.runTimerAsync(
                 () -> WorldMapScanner.refreshWarpsAsync(pluginsDir, trackingService.config()), 11800L, 12000L);
-        scheduler.runGlobalRepeating(() -> {
-            List<WorldMapScanner.DictUpsert> entries = WorldMapScanner.scanActiveWorlds(this, trackingService);
-            flushService.registerWorldMapMetadata(entries);
-        }, 12000L, 12000L);
+        foliaBridge.runTimer(
+                () -> WorldMapScanner.scanActiveWorldsAsync(this, foliaBridge, trackingService, flushService), 12000L, 12000L);
 
         for (Player online : Bukkit.getOnlinePlayers()) {
-            trackingService.handleJoin(online, true);
+            foliaBridge.runAtEntity(online, () -> {
+                if (online.isOnline()) {
+                    trackingService.handleJoin(online, true);
+                }
+            });
         }
     }
 
@@ -219,6 +219,9 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         platform.forms().cleanup(this);
         platform.languages().unregisterPlugin(this);
         platform.executors().shutdown(this);
+        if (foliaBridge != null) {
+            foliaBridge.cancelAll();
+        }
         platform.scheduler().cancelAll(this);
         platform.database().closePlugin(getName());
     }

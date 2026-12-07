@@ -7,7 +7,7 @@ softdepend: [LuckPerms, WorldGuard, Essentials, LeDatClone-Backend, TurtleClone,
 libraries:
   - com.mysql:mysql-connector-j:9.1.0
   - com.zaxxer:HikariCP:5.1.0
-folia-supported: false
+folia-supported: true
 description: Lightweight Roblox-style funnel, cohort segmentation, churn diagnostics, PlayerPoints velocity, and server heatmap analytics.
 
 commands:

@@ -71,6 +71,7 @@ debug:
   lines:
     - '<#A8D8EA>Trạng thái LeDatFunnel'
     - '<dark_gray> ○ <white>Server ID: <yellow>{server_id}</yellow> · Phiên online: <yellow>{sessions}</yellow> · Auto-hook: <#55D68A>{active_hooks}</#55D68A>'
+    - '<dark_gray> ○ <white>Scheduler: <#5899EE>{scheduler_mode}</#5899EE> · Phạm vi Heatmap: <yellow>{heatmap_scope}</yellow>'
     - '<dark_gray> ○ <white>Hàng đợi RAM: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat · <yellow>{feature_keys}</yellow> feature · <yellow>{econ_keys}</yellow> econ · <yellow>{segment_keys}</yellow> segment'
     - '<dark_gray> ○ <white>Flush cuối: <#5899EE>{last_flush}</#5899EE> ({last_duration}ms) · Từ điển: <yellow>{dict_size}</yellow> mục'
     - '<dark_gray> ○ <white>Lỗi flush liên tiếp: <#FFA94D>{failures}</#FFA94D> · Bỏ qua do tràn bộ đệm: <#FF5A6E>{dropped}</#FF5A6E>'

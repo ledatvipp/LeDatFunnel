@@ -143,7 +143,24 @@ public final class FeatureRegistry {
             Map.entry("friction:gentut_skip", "Bỏ qua hướng dẫn GenTutorial"),
             Map.entry("friction:gen_limit_cap", "Chạm giới hạn đặt máy Gen"),
             Map.entry("friction:genlevel_unclaimed", "Thoát khi còn quà GenLevel chưa nhận"),
-            Map.entry("friction:quit_after_tutorial", "Thoát ngay sau khi xong Tutorial")
+            Map.entry("friction:quit_after_tutorial", "Thoát ngay sau khi xong Tutorial"),
+            Map.entry("friction:high_ping_quit", "Thoát / Timeout khi ping cao"),
+            Map.entry("friction:death_loop", "Chết liên tiếp nhiều lần trong 5 phút"),
+            Map.entry("friction:quit_on_death_screen", "Thoát ngay tại màn hình chết"),
+            Map.entry("friction:world_bounce", "Vào world phụ rồi thoát/rời ngay (<30s)"),
+            Map.entry("client:bedrock", "Client: Bedrock (Geyser)"),
+            Map.entry("client:lunar", "Client: Lunar Client"),
+            Map.entry("client:badlion", "Client: Badlion Client"),
+            Map.entry("client:feather", "Client: Feather Client"),
+            Map.entry("client:labymod", "Client: LabyMod"),
+            Map.entry("client:fabric", "Client: Fabric / Quilt"),
+            Map.entry("client:forge", "Client: Forge / NeoForge"),
+            Map.entry("client:vanilla", "Client: Vanilla Java"),
+            Map.entry("client:other", "Client: Modded Khác"),
+            Map.entry("client:unknown", "Client: Không rõ"),
+            Map.entry("milestone:first_craft", "Chế tạo vật phẩm đầu tiên"),
+            Map.entry("milestone:xp_level_10", "Đạt mốc XP Level 10+"),
+            Map.entry("social:chat", "Tương tác chat cộng đồng")
     );
 
     private FeatureRegistry() {

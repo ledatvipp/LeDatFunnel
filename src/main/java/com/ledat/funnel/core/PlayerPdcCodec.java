@@ -54,6 +54,7 @@ public final class PlayerPdcCodec {
     public static final int BIT_PVP_PLAYER = 1 << 10;
     public static final int BIT_VIP_RANK = 1 << 11;
     public static final int BIT_M5_COMMITTED = 1 << 12;
+    public static final int BIT_SOCIAL_PLAYER = 1 << 13;
 
     private static final int HEADER_V1_BYTES = 12;
     private static final int HEADER_V2_BYTES = 20;

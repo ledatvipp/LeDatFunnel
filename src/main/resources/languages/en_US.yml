@@ -71,6 +71,7 @@ debug:
   lines:
     - '<#A8D8EA>LeDatFunnel Status'
     - '<dark_gray> ○ <white>Server ID: <yellow>{server_id}</yellow> · Active sessions: <yellow>{sessions}</yellow> · Auto-hooks: <#55D68A>{active_hooks}</#55D68A>'
+    - '<dark_gray> ○ <white>Scheduler: <#5899EE>{scheduler_mode}</#5899EE> · Heatmap scope: <yellow>{heatmap_scope}</yellow>'
     - '<dark_gray> ○ <white>RAM buffer: <yellow>{funnel_keys}</yellow> funnel · <yellow>{cohort_keys}</yellow> cohort · <yellow>{quit_keys}</yellow> quit · <yellow>{heat_keys}</yellow> heat · <yellow>{feature_keys}</yellow> feature · <yellow>{econ_keys}</yellow> econ · <yellow>{segment_keys}</yellow> segment'
     - '<dark_gray> ○ <white>Last flush: <#5899EE>{last_flush}</#5899EE> ({last_duration}ms) · Dict entries: <yellow>{dict_size}</yellow>'
     - '<dark_gray> ○ <white>Consecutive failures: <#FFA94D>{failures}</#FFA94D> · Dropped on overflow: <#FF5A6E>{dropped}</#FF5A6E>'

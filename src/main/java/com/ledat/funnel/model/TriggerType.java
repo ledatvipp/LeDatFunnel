@@ -17,7 +17,10 @@ public enum TriggerType {
     DEATH,
     PLAYTIME_REACHED,
     NPC_INTERACT,
-    MENU_OPEN;
+    MENU_OPEN,
+    CRAFT_ITEM,
+    CHAT,
+    LEVEL_UP;
 
     public static TriggerType fromConfig(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -36,6 +39,9 @@ public enum TriggerType {
             case "playtime-reached" -> PLAYTIME_REACHED;
             case "npc-interact" -> NPC_INTERACT;
             case "menu-open" -> MENU_OPEN;
+            case "craft-item" -> CRAFT_ITEM;
+            case "chat" -> CHAT;
+            case "level-up" -> LEVEL_UP;
             default -> throw new IllegalArgumentException("Unknown trigger: " + raw);
         };
     }

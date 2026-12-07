@@ -10,7 +10,9 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.CraftItemEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerLevelChangeEvent;
 
 /**
  * O(1) gameplay event listeners for engagement, death context, and built-in funnel triggers.
@@ -64,6 +66,20 @@ public final class GameplayTriggerListener implements Listener {
         if (event.getPlayer() instanceof Player player
                 && event.getInventory().getHolder() != player) {
             tracking.handleInventoryOpen(player);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onCraftItem(CraftItemEvent event) {
+        if (event.getWhoClicked() instanceof Player player) {
+            tracking.handleCraftItem(player);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onLevelChange(PlayerLevelChangeEvent event) {
+        if (event.getNewLevel() > event.getOldLevel()) {
+            tracking.handleLevelUp(event.getPlayer(), event.getNewLevel());
         }
     }
 }

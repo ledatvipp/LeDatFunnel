@@ -457,6 +457,8 @@ public final class FunnelCommand {
                 Map.entry("econ_keys", String.valueOf(snap.econKeys())),
                 Map.entry("segment_keys", String.valueOf(snap.segmentKeys())),
                 Map.entry("active_hooks", String.valueOf(snap.activeHooks())),
+                Map.entry("scheduler_mode", snap.schedulerMode()),
+                Map.entry("heatmap_scope", snap.heatmapScope()),
                 Map.entry("last_flush", lastFlushStr),
                 Map.entry("last_duration", String.valueOf(snap.lastFlushDurationMs())),
                 Map.entry("dict_size", String.valueOf(snap.dictSize())),
@@ -690,14 +692,16 @@ public final class FunnelCommand {
         CommandSender sender = ctx.sender();
         String action = ctx.arg(0).toLowerCase(Locale.ROOT);
         if ("migrate".equals(action)) {
-            int migrated = tracking.migrateOnlinePdc();
-            send(sender, "pdc.migrated", Map.of(
-                    "count", String.valueOf(migrated),
-                    "version", String.valueOf(PlayerPdcCodec.VERSION)
-            ));
-            if (sender instanceof Player p) {
-                SoundPalette.CONFIRM.play(platform, plugin, p);
-            }
+            tracking.migrateOnlinePdcAsync(migrated ->
+                    platform.scheduler().scoped(plugin).runSender(sender, () -> {
+                        send(sender, "pdc.migrated", Map.of(
+                                "count", String.valueOf(migrated),
+                                "version", String.valueOf(PlayerPdcCodec.VERSION)
+                        ));
+                        if (sender instanceof Player p) {
+                            SoundPalette.CONFIRM.play(platform, plugin, p);
+                        }
+                    }));
             return;
         }
         if (!"info".equals(action) && !"reset".equals(action)) {
@@ -717,42 +721,57 @@ public final class FunnelCommand {
             return;
         }
         if ("reset".equals(action)) {
-            tracking.resetPlayerPdc(target);
-            send(sender, "pdc.reset-success", Map.of("player", target.getName()));
-            if (sender instanceof Player p) {
-                SoundPalette.CONFIRM.play(platform, plugin, p);
+            tracking.foliaBridge().runAtEntity(target, () -> {
+                if (!target.isOnline()) {
+                    return;
+                }
+                tracking.resetPlayerPdc(target);
+                platform.scheduler().scoped(plugin).runSender(sender, () -> {
+                    send(sender, "pdc.reset-success", Map.of("player", target.getName()));
+                    if (sender instanceof Player p) {
+                        SoundPalette.CONFIRM.play(platform, plugin, p);
+                    }
+                });
+            });
+            return;
+        }
+        tracking.foliaBridge().runAtEntity(target, () -> {
+            if (!target.isOnline()) {
+                return;
             }
-            return;
-        }
-        TrackingService.PdcInspectSnapshot snap = tracking.inspectPlayerPdc(target);
-        if (snap == null) {
-            send(sender, "pdc.empty", Map.of("player", target.getName()));
-            return;
-        }
-        List<String> flags = new ArrayList<>();
-        if ((snap.profileFlags() & PlayerPdcCodec.BIT_BEDROCK) != 0) flags.add("Bedrock");
-        if ((snap.profileFlags() & PlayerPdcCodec.BIT_PAYER) != 0) flags.add("Payer");
-        if ((snap.profileFlags() & PlayerPdcCodec.BIT_REPEAT_PAYER) != 0) flags.add("RepeatPayer");
-        if ((snap.profileFlags() & PlayerPdcCodec.BIT_DISCORD_LINKED) != 0) flags.add("Discord");
-        if ((snap.profileFlags() & PlayerPdcCodec.BIT_TUTORIAL_DONE) != 0) flags.add("TutorialDone");
-        if ((snap.profileFlags() & PlayerPdcCodec.BIT_VIP_RANK) != 0) flags.add("VIPRank");
-        if ((snap.profileFlags() & PlayerPdcCodec.BIT_DUNGEON_PLAYER) != 0) flags.add("Dungeon");
-        if ((snap.profileFlags() & PlayerPdcCodec.BIT_PVP_PLAYER) != 0) flags.add("PvP");
-        if ((snap.profileFlags() & PlayerPdcCodec.BIT_RESURRECTED) != 0) flags.add("Resurrected7d");
+            TrackingService.PdcInspectSnapshot snap = tracking.inspectPlayerPdc(target);
+            platform.scheduler().scoped(plugin).runSender(sender, () -> {
+                if (snap == null) {
+                    send(sender, "pdc.empty", Map.of("player", target.getName()));
+                    return;
+                }
+                List<String> flags = new ArrayList<>();
+                if ((snap.profileFlags() & PlayerPdcCodec.BIT_BEDROCK) != 0) flags.add("Bedrock");
+                if ((snap.profileFlags() & PlayerPdcCodec.BIT_PAYER) != 0) flags.add("Payer");
+                if ((snap.profileFlags() & PlayerPdcCodec.BIT_REPEAT_PAYER) != 0) flags.add("RepeatPayer");
+                if ((snap.profileFlags() & PlayerPdcCodec.BIT_DISCORD_LINKED) != 0) flags.add("Discord");
+                if ((snap.profileFlags() & PlayerPdcCodec.BIT_TUTORIAL_DONE) != 0) flags.add("TutorialDone");
+                if ((snap.profileFlags() & PlayerPdcCodec.BIT_VIP_RANK) != 0) flags.add("VIPRank");
+                if ((snap.profileFlags() & PlayerPdcCodec.BIT_DUNGEON_PLAYER) != 0) flags.add("Dungeon");
+                if ((snap.profileFlags() & PlayerPdcCodec.BIT_PVP_PLAYER) != 0) flags.add("PvP");
+                if ((snap.profileFlags() & PlayerPdcCodec.BIT_RESURRECTED) != 0) flags.add("Resurrected7d");
+                if ((snap.profileFlags() & PlayerPdcCodec.BIT_SOCIAL_PLAYER) != 0) flags.add("Social");
 
-        sendList(sender, "pdc.info", Map.ofEntries(
-                Map.entry("player", snap.playerName()),
-                Map.entry("version", String.valueOf(snap.version())),
-                Map.entry("bytes", String.valueOf(snap.byteSize())),
-                Map.entry("first_day", snap.firstDay() == PlayerPdcCodec.LEGACY_VETERAN_DAY ? "veteran(-1)" : String.valueOf(snap.firstDay())),
-                Map.entry("sessions", String.valueOf(snap.totalSessions())),
-                Map.entry("playtime", String.valueOf(snap.totalPlaytimeMins())),
-                Map.entry("streak", String.valueOf(snap.playStreak())),
-                Map.entry("ret_mask", Integer.toBinaryString(snap.retentionMask())),
-                Map.entry("flags", flags.isEmpty() ? "none" : String.join(", ", flags)),
-                Map.entry("funnels", snap.funnelSummaries().isEmpty() ? "none" : String.join(" | ", snap.funnelSummaries())),
-                Map.entry("state", (snap.corrupted() ? "CORRUPTED" : (snap.dirty() ? "dirty" : "clean")))
-        ));
+                sendList(sender, "pdc.info", Map.ofEntries(
+                        Map.entry("player", snap.playerName()),
+                        Map.entry("version", String.valueOf(snap.version())),
+                        Map.entry("bytes", String.valueOf(snap.byteSize())),
+                        Map.entry("first_day", snap.firstDay() == PlayerPdcCodec.LEGACY_VETERAN_DAY ? "veteran(-1)" : String.valueOf(snap.firstDay())),
+                        Map.entry("sessions", String.valueOf(snap.totalSessions())),
+                        Map.entry("playtime", String.valueOf(snap.totalPlaytimeMins())),
+                        Map.entry("streak", String.valueOf(snap.playStreak())),
+                        Map.entry("ret_mask", Integer.toBinaryString(snap.retentionMask())),
+                        Map.entry("flags", flags.isEmpty() ? "none" : String.join(", ", flags)),
+                        Map.entry("funnels", snap.funnelSummaries().isEmpty() ? "none" : String.join(" | ", snap.funnelSummaries())),
+                        Map.entry("state", (snap.corrupted() ? "CORRUPTED" : (snap.dirty() ? "dirty" : "clean")))
+                ));
+            });
+        });
     }
 
     private void handleGrafana(CommandContext ctx) {

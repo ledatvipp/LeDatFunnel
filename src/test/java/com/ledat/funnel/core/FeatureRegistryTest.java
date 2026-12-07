@@ -58,7 +58,13 @@ class FeatureRegistryTest {
                 "friction:practice_queue_abandon", "friction:ffa_combat_ban",
                 "friction:bot_arena_error", "friction:bot_quit_mid",
                 "friction:gentut_away", "friction:gentut_skip",
-                "friction:gen_limit_cap", "friction:genlevel_unclaimed"
+                "friction:gen_limit_cap", "friction:genlevel_unclaimed",
+                "friction:high_ping_quit", "friction:death_loop",
+                "friction:quit_on_death_screen", "friction:world_bounce",
+                "client:bedrock", "client:lunar", "client:badlion",
+                "client:feather", "client:labymod", "client:fabric",
+                "client:forge", "client:vanilla", "client:other", "client:unknown",
+                "milestone:first_craft", "milestone:xp_level_10", "social:chat"
         );
         for (String key : keys) {
             String clean = FeatureRegistry.sanitizeKey(key);

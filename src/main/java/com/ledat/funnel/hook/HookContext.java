@@ -1,5 +1,6 @@
 package com.ledat.funnel.hook;
 
+import com.ledat.funnel.service.FoliaBridge;
 import com.ledat.funnel.service.TrackingService;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -48,36 +49,54 @@ public final class HookContext {
     }
 
     /**
-     * Executes {@code action} safely on the primary/player thread so PDC & session mutations are thread-safe.
+     * Executes {@code action} safely on the owning entity/region thread so PDC & session mutations are Folia-safe.
      */
     public void runOnPlayerMain(Player player, Consumer<Player> action) {
         if (player == null || action == null) {
             return;
         }
-        if (Bukkit.isPrimaryThread()) {
+        FoliaBridge folia = tracking != null ? tracking.foliaBridge() : FoliaBridge.noop();
+        if (folia.isOwnedByCurrentRegion(player)) {
             if (player.isOnline()) {
                 action.accept(player);
             }
             return;
         }
-        UUID uuid = player.getUniqueId();
-        platform.scheduler().scoped(plugin).runOnlinePlayer(uuid, action);
+        if (folia.isFolia()) {
+            folia.runAtEntity(player, () -> {
+                if (player.isOnline()) {
+                    action.accept(player);
+                }
+            });
+        } else {
+            UUID uuid = player.getUniqueId();
+            platform.scheduler().scoped(plugin).runOnlinePlayer(uuid, action);
+        }
     }
 
     /**
-     * Resolves {@code uuid} to an online player on the main thread before running {@code action}.
+     * Resolves {@code uuid} to an online player on the owning entity/region thread before running {@code action}.
      */
     public void runOnPlayerMain(UUID uuid, Consumer<Player> action) {
         if (uuid == null || action == null) {
             return;
         }
-        if (Bukkit.isPrimaryThread()) {
-            Player online = Bukkit.getPlayer(uuid);
-            if (online != null && online.isOnline()) {
+        FoliaBridge folia = tracking != null ? tracking.foliaBridge() : FoliaBridge.noop();
+        Player online = Bukkit.getPlayer(uuid);
+        if (online != null && folia.isOwnedByCurrentRegion(online)) {
+            if (online.isOnline()) {
                 action.accept(online);
             }
             return;
         }
-        platform.scheduler().scoped(plugin).runOnlinePlayer(uuid, action);
+        if (online != null && folia.isFolia()) {
+            folia.runAtEntity(online, () -> {
+                if (online.isOnline()) {
+                    action.accept(online);
+                }
+            });
+        } else {
+            platform.scheduler().scoped(plugin).runOnlinePlayer(uuid, action);
+        }
     }
 }

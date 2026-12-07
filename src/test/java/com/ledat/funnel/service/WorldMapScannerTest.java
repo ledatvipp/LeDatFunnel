@@ -40,12 +40,21 @@ class WorldMapScannerTest {
 
         List<int[]> anchors = WorldMapScanner.buildAnchorCells(16, 0, 0, Arrays.asList(
                 new int[]{8, 8},       // same cell as spawn (0, 0) -> deduplicated
-                new int[]{128, -64},   // warp / player in dungeon -> cell (8, -4)
+                new int[]{128, -64},   // warp in dungeon -> cell (8, -4)
                 new int[]{-96, 80}     // pvp arena -> cell (-6, 5)
         ));
         assertEquals(3, anchors.size());
         assertArrayEquals(new int[]{0, 0}, anchors.get(0));
         assertArrayEquals(new int[]{8, -4}, anchors.get(1));
         assertArrayEquals(new int[]{-6, 5}, anchors.get(2));
+
+        // Wilderness world scan skips spawn (0, 0) and anchors ONLY at warps
+        List<int[]> warpOnlyAnchors = WorldMapScanner.buildAnchorCells(16, 0, 0, false, List.of(
+                new int[]{128, -64},
+                new int[]{-96, 80}
+        ));
+        assertEquals(2, warpOnlyAnchors.size());
+        assertArrayEquals(new int[]{8, -4}, warpOnlyAnchors.get(0));
+        assertArrayEquals(new int[]{-6, 5}, warpOnlyAnchors.get(1));
     }
 }

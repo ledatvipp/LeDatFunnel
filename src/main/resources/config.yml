@@ -1,4 +1,4 @@
-config-version: 5
+config-version: 6
 
 # Unique identifier for this server ([a-z0-9_-]{1,32}). Restart required if changed.
 server-id: survival
@@ -33,6 +33,9 @@ exclude:
 churn:
   spawn-radius-blocks: 25
   death-quit-window: 60s
+  high-ping-ms: 250
+  death-loop-count: 3
+  world-bounce-seconds: 30
   ignored-commands:
     - login
     - register
@@ -41,16 +44,33 @@ churn:
 
 heatmap:
   enabled: true
+  scope-mode: "spawn-and-warps"
+  spawn-radius-blocks: 192
+  warp-radius-blocks: 96
   sample-seconds: 30
   default-cell-size: 16
-  default-presence-radius: 512
-  max-cells-per-world-per-day: 4000
+  default-presence-radius: 192
+  max-cells-per-world-per-day: 600
   track-kill: false
+  wilderness-worlds:
+    - world
+    - world_nether
+    - world_the_end
+    - survival
+    - smp
+    - wild
+    - wilderness
+    - resource
+    - farm
+    - superiorworld
+    - bskyblock_world
+    - asb_world
+    - plotworld
   blacklist-worlds: []
   worlds:
     spawn:
       cell-size: 8
-      presence-radius: 256
+      presence-radius: 192
 
 # Enable maintenance on ONLY ONE server sharing the MySQL database.
 maintenance:

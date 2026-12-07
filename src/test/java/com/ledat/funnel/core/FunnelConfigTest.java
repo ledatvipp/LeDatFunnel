@@ -2,6 +2,8 @@ package com.ledat.funnel.core;
 
 import com.ledat.funnel.core.FunnelConfig.CompileResult;
 import com.ledat.funnel.model.FunnelMode;
+import com.ledat.funnel.model.HeatmapScopeMode;
+import com.ledat.funnel.model.TriggerType;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
@@ -101,5 +103,36 @@ class FunnelConfigTest {
         CompileResult bad = FunnelConfig.compile(invalid);
         assertFalse(bad.isValid());
         assertTrue(bad.errors().stream().anyMatch(e -> e.contains("database.host")));
+    }
+
+    @Test
+    void parsesHeatmapScopeDefaultsAndExtendedTriggersAndThresholds() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set("server-id", "survival");
+        yaml.set("churn.high-ping-ms", 280);
+        yaml.set("churn.death-loop-count", 4);
+        yaml.set("churn.world-bounce-seconds", 25);
+        yaml.set("funnels.milestones.name", "Milestones");
+        yaml.set("funnels.milestones.mode", "onboarding");
+        yaml.set("funnels.milestones.steps.1.name", "Craft");
+        yaml.set("funnels.milestones.steps.1.trigger", "craft-item");
+        yaml.set("funnels.milestones.steps.2.name", "Chat");
+        yaml.set("funnels.milestones.steps.2.trigger", "chat");
+        yaml.set("funnels.milestones.steps.3.name", "Level Up");
+        yaml.set("funnels.milestones.steps.3.trigger", "level-up");
+
+        CompileResult result = FunnelConfig.compile(yaml);
+        assertTrue(result.isValid(), () -> String.join(", ", result.errors()));
+        assertEquals(HeatmapScopeMode.SPAWN_AND_WARPS, result.config().heatmapScopeMode());
+        assertEquals(192, result.config().heatmapSpawnRadiusBlocks());
+        assertEquals(96, result.config().heatmapWarpRadiusBlocks());
+        assertEquals(600, result.config().maxCellsPerWorldPerDay());
+        assertTrue(result.config().wildernessWorlds().contains("world"));
+        assertEquals(280, result.config().highPingThresholdMs());
+        assertEquals(4, result.config().deathLoopCount());
+        assertEquals(25, result.config().worldBounceSeconds());
+        assertEquals(TriggerType.CRAFT_ITEM, result.config().funnels().get("milestones").steps().get(0).trigger());
+        assertEquals(TriggerType.CHAT, result.config().funnels().get("milestones").steps().get(1).trigger());
+        assertEquals(TriggerType.LEVEL_UP, result.config().funnels().get("milestones").steps().get(2).trigger());
     }
 }

@@ -4,13 +4,13 @@ import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.core.FunnelConfig.CompiledConfig;
 import com.ledat.funnel.core.FunnelConfig.WorldHeatRule;
 import com.ledat.funnel.core.HeatmapMath;
+import com.ledat.funnel.core.HeatmapScopePolicy;
 import com.ledat.funnel.storage.FunnelRepository;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
 import java.io.File;
@@ -25,11 +25,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Periodically scans loaded worlds on enable to capture authentic map metadata
+ * Periodically scans focal worlds (Spawn and Warp zones only) to capture authentic map metadata
  * (Spawn, Essentials warps, WorldGuard regions, and compact 12-tile surface terrain palettes)
  * into {@code fn_dict} without creating any new database tables.
+ *
+ * <p>On Folia, block probes run strictly on each candidate chunk's owning RegionScheduler via {@link FoliaBridge}.</p>
  */
 public final class WorldMapScanner {
 
@@ -47,36 +50,123 @@ public final class WorldMapScanner {
     public static final int TERRAIN_TERRACOTTA = 11;
 
     private static final int MAX_TERRAIN_META_LEN = 1850;
+    private static final int MAX_TERRAIN_CELLS = 160;
     private static final int MAX_WG_REGIONS_PER_WORLD = 20;
     private static final int MAX_WARPS_PER_WORLD = 16;
     private static final long ACTIVE_RESCAN_INTERVAL_SEC = 1500L;
 
     private static volatile Map<String, List<DictUpsert>> cachedWarpsByWorld = Map.of();
+    private static volatile Map<String, List<int[]>> cachedWarpCoordsByWorld = Map.of();
     private static final ConcurrentHashMap<String, Long> lastWorldScanEpochSec = new ConcurrentHashMap<>();
 
     public record DictUpsert(int kind, String name, int flags, String meta) {
+    }
+
+    private record CellProbe(int cx, int cz, long key, int blockX, int blockZ, int chunkX, int chunkZ) {
     }
 
     private WorldMapScanner() {
     }
 
     /**
-     * Reads Essentials warps on an async thread so main-thread world scans perform zero disk I/O.
+     * Reads Essentials warps on an async thread so world scans perform zero disk I/O.
      */
     public static void refreshWarpsAsync(File pluginsDir, CompiledConfig cfg) {
         if (pluginsDir == null || cfg == null) {
             return;
         }
         Map<String, List<DictUpsert>> parsed = loadEssentialsWarps(pluginsDir, cfg);
-        Map<String, List<DictUpsert>> frozen = new LinkedHashMap<>(parsed.size());
+        Map<String, List<DictUpsert>> frozenWarps = new LinkedHashMap<>(parsed.size());
+        Map<String, List<int[]>> frozenCoords = new LinkedHashMap<>(parsed.size());
         for (Map.Entry<String, List<DictUpsert>> entry : parsed.entrySet()) {
-            frozen.put(entry.getKey(), List.copyOf(entry.getValue()));
+            frozenWarps.put(entry.getKey(), List.copyOf(entry.getValue()));
+            List<int[]> coords = new ArrayList<>(entry.getValue().size());
+            for (DictUpsert warp : entry.getValue()) {
+                int[] xz = parseBlockCoords(warp.meta());
+                if (xz != null) {
+                    coords.add(xz);
+                }
+            }
+            frozenCoords.put(entry.getKey(), Collections.unmodifiableList(coords));
         }
-        cachedWarpsByWorld = Collections.unmodifiableMap(frozen);
+        cachedWarpsByWorld = Collections.unmodifiableMap(frozenWarps);
+        cachedWarpCoordsByWorld = Collections.unmodifiableMap(frozenCoords);
     }
 
     /**
-     * Collects landmarks and terrain snapshots for all currently loaded worlds on the main thread (0 disk I/O).
+     * Returns immutable Essentials warp block coordinates {@code [x, z]} cached for {@code worldName}.
+     */
+    public static List<int[]> cachedWarpCoords(String worldName) {
+        if (worldName == null || worldName.isBlank()) {
+            return List.of();
+        }
+        return cachedWarpCoordsByWorld.getOrDefault(worldName.toLowerCase(Locale.ROOT), List.of());
+    }
+
+    /**
+     * Folia-safe scan of all qualifying loaded worlds, flushing metadata once region probes complete.
+     */
+    public static void scanLoadedWorldsAsync(
+            Plugin plugin,
+            FoliaBridge foliaBridge,
+            TrackingService tracking,
+            FlushService flush
+    ) {
+        if (tracking == null || flush == null) {
+            return;
+        }
+        FoliaBridge bridge = foliaBridge != null ? foliaBridge : FoliaBridge.noop();
+        long now = Instant.now().getEpochSecond();
+        for (World world : Bukkit.getWorlds()) {
+            scanWorldInternalAsync(plugin, bridge, tracking, flush, world, now);
+        }
+    }
+
+    /**
+     * Folia-safe scan for a single newly loaded world (e.g. Multiverse / dungeon instance).
+     */
+    public static void scanSingleWorldAsync(
+            Plugin plugin,
+            FoliaBridge foliaBridge,
+            TrackingService tracking,
+            FlushService flush,
+            World world
+    ) {
+        if (tracking == null || flush == null || world == null) {
+            return;
+        }
+        FoliaBridge bridge = foliaBridge != null ? foliaBridge : FoliaBridge.noop();
+        scanWorldInternalAsync(plugin, bridge, tracking, flush, world, Instant.now().getEpochSecond());
+    }
+
+    /**
+     * Periodically refreshes loaded focal worlds that host players and have passed the 25-minute rescan cooldown.
+     */
+    public static void scanActiveWorldsAsync(
+            Plugin plugin,
+            FoliaBridge foliaBridge,
+            TrackingService tracking,
+            FlushService flush
+    ) {
+        if (tracking == null || flush == null) {
+            return;
+        }
+        FoliaBridge bridge = foliaBridge != null ? foliaBridge : FoliaBridge.noop();
+        long now = Instant.now().getEpochSecond();
+        for (World world : Bukkit.getWorlds()) {
+            if (world.getPlayers().isEmpty()) {
+                continue;
+            }
+            Long last = lastWorldScanEpochSec.get(world.getName());
+            if (last != null && (now - last) < ACTIVE_RESCAN_INTERVAL_SEC) {
+                continue;
+            }
+            scanWorldInternalAsync(plugin, bridge, tracking, flush, world, now);
+        }
+    }
+
+    /**
+     * Synchronous scan helper retained for Paper/test callers.
      */
     public static List<DictUpsert> scanLoadedWorlds(Plugin plugin, TrackingService tracking) {
         List<DictUpsert> out = new ArrayList<>();
@@ -94,7 +184,7 @@ public final class WorldMapScanner {
     }
 
     /**
-     * Collects landmarks and terrain snapshot for a single newly loaded world (e.g. Multiverse / dungeon instance).
+     * Synchronous single-world scan helper retained for Paper/test callers.
      */
     public static List<DictUpsert> scanSingleWorld(Plugin plugin, TrackingService tracking, World world) {
         if (world == null) {
@@ -108,7 +198,7 @@ public final class WorldMapScanner {
     }
 
     /**
-     * Periodically refreshes loaded worlds that host players and have passed the 25-minute rescan cooldown.
+     * Synchronous active-world scan helper retained for Paper/test callers.
      */
     public static List<DictUpsert> scanActiveWorlds(Plugin plugin, TrackingService tracking) {
         List<DictUpsert> out = new ArrayList<>();
@@ -132,6 +222,116 @@ public final class WorldMapScanner {
         return out;
     }
 
+    private static void scanWorldInternalAsync(
+            Plugin plugin,
+            FoliaBridge bridge,
+            TrackingService tracking,
+            FlushService flush,
+            World world,
+            long now
+    ) {
+        CompiledConfig cfg = tracking.config();
+        String wName = world.getName();
+        List<int[]> warpCoords = cachedWarpCoords(wName);
+        if (!HeatmapScopePolicy.shouldScanWorld(cfg, wName, warpCoords)) {
+            return;
+        }
+        if (!bridge.isFolia()) {
+            List<DictUpsert> scanned = scanWorld(tracking, world, cachedWarpsByWorld);
+            if (!scanned.isEmpty()) {
+                lastWorldScanEpochSec.put(wName, now);
+                flush.registerWorldMapMetadata(scanned);
+            }
+            return;
+        }
+
+        List<DictUpsert> baseEntries = new ArrayList<>();
+        String fullWorld = cfg.fullWorldName(wName);
+        WorldHeatRule rule = cfg.heatRuleFor(wName);
+        baseEntries.add(new DictUpsert(FunnelRepository.KIND_WORLD, fullWorld, rule.cellSize(), ""));
+
+        boolean wildernessWithWarpsOnly = HeatmapScopePolicy.isWildernessWorld(wName, cfg.wildernessWorlds())
+                && !cfg.worldHeatRules().containsKey(wName);
+        Location spawn = world.getSpawnLocation();
+        if (!wildernessWithWarpsOnly) {
+            baseEntries.add(new DictUpsert(
+                    FunnelRepository.KIND_LANDMARK,
+                    truncateName(fullWorld + "#spawn"),
+                    0,
+                    spawn.getBlockX() + "|" + spawn.getBlockZ() + "|" + spawn.getBlockY() + "|Spawn||||"
+            ));
+        }
+
+        List<DictUpsert> worldWarps = cachedWarpsByWorld.get(wName.toLowerCase(Locale.ROOT));
+        if (worldWarps != null) {
+            baseEntries.addAll(worldWarps);
+        }
+        baseEntries.addAll(scanWorldGuardRegions(world, fullWorld));
+
+        List<CellProbe> probes = collectCandidateCells(cfg, wName, spawn, rule, warpCoords);
+        lastWorldScanEpochSec.put(wName, now);
+        if (probes.isEmpty()) {
+            flush.registerWorldMapMetadata(baseEntries);
+            return;
+        }
+
+        // Group probes by chunk so each owning Folia region receives a single task per chunk.
+        Map<Long, List<CellProbe>> byChunk = new LinkedHashMap<>();
+        for (CellProbe p : probes) {
+            long chunkKey = (((long) p.chunkX()) << 32) ^ (p.chunkZ() & 0xffffffffL);
+            byChunk.computeIfAbsent(chunkKey, ignored -> new ArrayList<>()).add(p);
+        }
+
+        ConcurrentHashMap<Long, Integer> tiles = new ConcurrentHashMap<>(probes.size());
+        AtomicInteger remaining = new AtomicInteger(byChunk.size());
+        List<DictUpsert> sharedBase = Collections.unmodifiableList(baseEntries);
+
+        for (List<CellProbe> chunkProbes : byChunk.values()) {
+            CellProbe rep = chunkProbes.get(0);
+            Location anchorLoc = new Location(world, rep.blockX() + 0.5, 64.0, rep.blockZ() + 0.5);
+            bridge.runAtLocation(anchorLoc, () -> {
+                if (world.isChunkLoaded(rep.chunkX(), rep.chunkZ())) {
+                    for (CellProbe probe : chunkProbes) {
+                        int highestY = world.getHighestBlockYAt(probe.blockX(), probe.blockZ());
+                        if (highestY <= world.getMinHeight()) {
+                            continue;
+                        }
+                        int clampedY = Math.max(world.getMinHeight(), Math.min(world.getMaxHeight() - 1, highestY));
+                        Material mat = world.getBlockAt(probe.blockX(), clampedY, probe.blockZ()).getType();
+                        int tile = classifyMaterial(mat);
+                        if (tile != TERRAIN_VOID) {
+                            tiles.put(probe.key(), tile);
+                        }
+                    }
+                }
+                if (remaining.decrementAndGet() == 0) {
+                    finalizeAsyncTerrainScan(sharedBase, fullWorld, rule.cellSize(), tiles, flush);
+                }
+            });
+        }
+    }
+
+    private static void finalizeAsyncTerrainScan(
+            List<DictUpsert> baseEntries,
+            String fullWorld,
+            int cellSize,
+            Map<Long, Integer> tiles,
+            FlushService flush
+    ) {
+        List<DictUpsert> finalEntries = new ArrayList<>(baseEntries.size() + 1);
+        finalEntries.addAll(baseEntries);
+        String terrainMeta = serializeTerrainTiles(tiles);
+        if (!terrainMeta.isBlank()) {
+            finalEntries.add(new DictUpsert(
+                    FunnelRepository.KIND_TERRAIN,
+                    truncateName(fullWorld),
+                    cellSize,
+                    terrainMeta
+            ));
+        }
+        flush.registerWorldMapMetadata(finalEntries);
+    }
+
     private static List<DictUpsert> scanWorld(
             TrackingService tracking,
             World world,
@@ -139,7 +339,8 @@ public final class WorldMapScanner {
     ) {
         CompiledConfig cfg = tracking.config();
         String wName = world.getName();
-        if (cfg.blacklistWorlds().contains(wName)) {
+        List<int[]> warpCoords = cachedWarpCoords(wName);
+        if (!HeatmapScopePolicy.shouldScanWorld(cfg, wName, warpCoords)) {
             return List.of();
         }
         List<DictUpsert> out = new ArrayList<>();
@@ -147,13 +348,17 @@ public final class WorldMapScanner {
         WorldHeatRule rule = cfg.heatRuleFor(wName);
         out.add(new DictUpsert(FunnelRepository.KIND_WORLD, fullWorld, rule.cellSize(), ""));
 
+        boolean wildernessWithWarpsOnly = HeatmapScopePolicy.isWildernessWorld(wName, cfg.wildernessWorlds())
+                && !cfg.worldHeatRules().containsKey(wName);
         Location spawn = world.getSpawnLocation();
-        out.add(new DictUpsert(
-                FunnelRepository.KIND_LANDMARK,
-                truncateName(fullWorld + "#spawn"),
-                0,
-                spawn.getBlockX() + "|" + spawn.getBlockZ() + "|" + spawn.getBlockY() + "|Spawn||||"
-        ));
+        if (!wildernessWithWarpsOnly) {
+            out.add(new DictUpsert(
+                    FunnelRepository.KIND_LANDMARK,
+                    truncateName(fullWorld + "#spawn"),
+                    0,
+                    spawn.getBlockX() + "|" + spawn.getBlockZ() + "|" + spawn.getBlockY() + "|Spawn||||"
+            ));
+        }
 
         List<DictUpsert> worldWarps = warpsByWorld.get(wName.toLowerCase(Locale.ROOT));
         if (worldWarps != null) {
@@ -161,21 +366,7 @@ public final class WorldMapScanner {
         }
         out.addAll(scanWorldGuardRegions(world, fullWorld));
 
-        List<int[]> extraBlockCoords = new ArrayList<>();
-        if (worldWarps != null) {
-            for (DictUpsert warp : worldWarps) {
-                int[] xz = parseBlockCoords(warp.meta());
-                if (xz != null) {
-                    extraBlockCoords.add(xz);
-                }
-            }
-        }
-        for (Player online : world.getPlayers()) {
-            Location loc = online.getLocation();
-            extraBlockCoords.add(new int[]{loc.getBlockX(), loc.getBlockZ()});
-        }
-
-        String terrainMeta = encodeWorldTerrain(world, spawn, rule, extraBlockCoords);
+        String terrainMeta = encodeWorldTerrain(cfg, world, spawn, rule, warpCoords);
         if (!terrainMeta.isBlank()) {
             out.add(new DictUpsert(
                     FunnelRepository.KIND_TERRAIN,
@@ -188,17 +379,30 @@ public final class WorldMapScanner {
     }
 
     /**
-     * Converts world block coordinates (spawn + warps + active player positions) into deduplicated cell anchors.
+     * Converts focal world block coordinates (spawn + warps) into deduplicated cell anchors.
+     * Supports omitting spawn when scanning warp-only zones inside large survival worlds.
      */
     public static List<int[]> buildAnchorCells(int cellSize, int spawnX, int spawnZ, List<int[]> extraBlockCoords) {
+        return buildAnchorCells(cellSize, spawnX, spawnZ, true, extraBlockCoords);
+    }
+
+    public static List<int[]> buildAnchorCells(
+            int cellSize,
+            int spawnX,
+            int spawnZ,
+            boolean includeSpawn,
+            List<int[]> extraBlockCoords
+    ) {
         int safeCell = Math.max(2, cellSize);
         Set<Long> seen = new LinkedHashSet<>();
         List<int[]> anchors = new ArrayList<>();
 
-        int scx = HeatmapMath.cellCoord(spawnX, safeCell);
-        int scz = HeatmapMath.cellCoord(spawnZ, safeCell);
-        seen.add((((long) scx) << 32) ^ (scz & 0xffffffffL));
-        anchors.add(new int[]{scx, scz});
+        if (includeSpawn) {
+            int scx = HeatmapMath.cellCoord(spawnX, safeCell);
+            int scz = HeatmapMath.cellCoord(spawnZ, safeCell);
+            seen.add((((long) scx) << 32) ^ (scz & 0xffffffffL));
+            anchors.add(new int[]{scx, scz});
+        }
 
         if (extraBlockCoords != null) {
             for (int[] xz : extraBlockCoords) {
@@ -233,48 +437,82 @@ public final class WorldMapScanner {
         }
     }
 
-    private static String encodeWorldTerrain(World world, Location spawn, WorldHeatRule rule, List<int[]> extraBlockCoords) {
+    private static List<CellProbe> collectCandidateCells(
+            CompiledConfig cfg,
+            String worldName,
+            Location spawn,
+            WorldHeatRule rule,
+            List<int[]> warpCoords
+    ) {
         int cellSize = Math.max(2, rule.cellSize());
-        int primaryRadius = rule.presenceRadius() > 0 ? Math.min(16, Math.max(6, rule.presenceRadius() / cellSize)) : 10;
-        List<int[]> anchors = buildAnchorCells(cellSize, spawn.getBlockX(), spawn.getBlockZ(), extraBlockCoords);
+        boolean includeSpawn = !(HeatmapScopePolicy.isWildernessWorld(worldName, cfg.wildernessWorlds())
+                && !cfg.worldHeatRules().containsKey(worldName));
+        int effectiveSpawnBlocks = rule.presenceRadius() > 0
+                ? rule.presenceRadius()
+                : cfg.heatmapSpawnRadiusBlocks();
+        int primaryRadius = Math.min(12, Math.max(4, effectiveSpawnBlocks / cellSize));
+        int warpRadiusCells = Math.min(4, Math.max(2, cfg.heatmapWarpRadiusBlocks() / cellSize));
 
-        Map<Long, Integer> tiles = new LinkedHashMap<>();
-        int maxCells = 240;
-        for (int idx = 0; idx < anchors.size() && tiles.size() < maxCells; idx++) {
+        List<int[]> anchors = buildAnchorCells(cellSize, spawn.getBlockX(), spawn.getBlockZ(), includeSpawn, warpCoords);
+        if (anchors.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Long> seen = new LinkedHashSet<>();
+        List<CellProbe> probes = new ArrayList<>(MAX_TERRAIN_CELLS);
+        for (int idx = 0; idx < anchors.size() && probes.size() < MAX_TERRAIN_CELLS; idx++) {
             int centerCx = anchors.get(idx)[0];
             int centerCz = anchors.get(idx)[1];
-            int radiusCells = idx == 0 ? primaryRadius : Math.min(5, primaryRadius);
-            for (int r = 0; r <= radiusCells && tiles.size() < maxCells; r++) {
-                for (int dx = -r; dx <= r && tiles.size() < maxCells; dx++) {
-                    for (int dz = -r; dz <= r && tiles.size() < maxCells; dz++) {
+            int radiusCells = (includeSpawn && idx == 0) ? primaryRadius : Math.min(warpRadiusCells, primaryRadius);
+            for (int r = 0; r <= radiusCells && probes.size() < MAX_TERRAIN_CELLS; r++) {
+                for (int dx = -r; dx <= r && probes.size() < MAX_TERRAIN_CELLS; dx++) {
+                    for (int dz = -r; dz <= r && probes.size() < MAX_TERRAIN_CELLS; dz++) {
                         if (Math.max(Math.abs(dx), Math.abs(dz)) != r) {
                             continue;
                         }
                         int cx = centerCx + dx;
                         int cz = centerCz + dz;
                         long key = (((long) cx) << 32) ^ (cz & 0xffffffffL);
-                        if (tiles.containsKey(key)) {
+                        if (!seen.add(key)) {
                             continue;
                         }
                         int blockX = cx * cellSize + (cellSize / 2);
                         int blockZ = cz * cellSize + (cellSize / 2);
                         int chunkX = Math.floorDiv(blockX, 16);
                         int chunkZ = Math.floorDiv(blockZ, 16);
-                        if (!world.isChunkLoaded(chunkX, chunkZ)) {
-                            continue;
-                        }
-                        int highestY = world.getHighestBlockYAt(blockX, blockZ);
-                        if (highestY <= world.getMinHeight()) {
-                            continue;
-                        }
-                        int clampedY = Math.max(world.getMinHeight(), Math.min(world.getMaxHeight() - 1, highestY));
-                        Material mat = world.getBlockAt(blockX, clampedY, blockZ).getType();
-                        int tile = classifyMaterial(mat);
-                        if (tile != TERRAIN_VOID) {
-                            tiles.put(key, tile);
-                        }
+                        probes.add(new CellProbe(cx, cz, key, blockX, blockZ, chunkX, chunkZ));
                     }
                 }
+            }
+        }
+        return probes;
+    }
+
+    private static String encodeWorldTerrain(
+            CompiledConfig cfg,
+            World world,
+            Location spawn,
+            WorldHeatRule rule,
+            List<int[]> warpCoords
+    ) {
+        List<CellProbe> probes = collectCandidateCells(cfg, world.getName(), spawn, rule, warpCoords);
+        if (probes.isEmpty()) {
+            return "";
+        }
+        Map<Long, Integer> tiles = new LinkedHashMap<>(probes.size());
+        for (CellProbe probe : probes) {
+            if (!world.isChunkLoaded(probe.chunkX(), probe.chunkZ())) {
+                continue;
+            }
+            int highestY = world.getHighestBlockYAt(probe.blockX(), probe.blockZ());
+            if (highestY <= world.getMinHeight()) {
+                continue;
+            }
+            int clampedY = Math.max(world.getMinHeight(), Math.min(world.getMaxHeight() - 1, highestY));
+            Material mat = world.getBlockAt(probe.blockX(), clampedY, probe.blockZ()).getType();
+            int tile = classifyMaterial(mat);
+            if (tile != TERRAIN_VOID) {
+                tiles.put(probe.key(), tile);
             }
         }
         return serializeTerrainTiles(tiles);
