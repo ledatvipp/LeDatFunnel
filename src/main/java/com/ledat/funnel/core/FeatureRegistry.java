@@ -104,6 +104,7 @@ public final class FeatureRegistry {
             Map.entry("lobby_luckywheel", "Vòng quay (SignLobby)"),
             Map.entry("lobby_referral", "Mã giới thiệu (/ref)"),
             Map.entry("lobby_membership", "Hội viên (/hoivien)"),
+            Map.entry("lobby_transfer", "Rời Lobby sang cụm chơi"),
             Map.entry("ledat_island", "Đảo LeDatIsland"),
             Map.entry("axkoth", "Chiếm KOTH (LeDatAxKoth)"),
             Map.entry("afk_zone", "Khu AFK (SuperAFK/AFKZone)"),
@@ -273,8 +274,17 @@ public final class FeatureRegistry {
         if (label != null) {
             return label;
         }
+        if (clean.startsWith("lobby_transfer:")) {
+            return "Chuyển sang cụm: " + clean.substring("lobby_transfer:".length());
+        }
+        if (clean.startsWith("lobby_pick:")) {
+            return "Click chọn cụm: " + clean.substring("lobby_pick:".length());
+        }
         if (clean.startsWith(UNKNOWN_CMD_PREFIX)) {
             return "Lệnh lỗi: /" + clean.substring(UNKNOWN_CMD_PREFIX.length());
+        }
+        if (clean.startsWith("friction:quit_after:switch:")) {
+            return "Rời Lobby sang cụm: " + clean.substring("friction:quit_after:switch:".length());
         }
         if (clean.startsWith("friction:quit_after:")) {
             return "Thoát sau: " + clean.substring("friction:quit_after:".length());

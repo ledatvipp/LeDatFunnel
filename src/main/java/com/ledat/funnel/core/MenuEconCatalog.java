@@ -35,6 +35,47 @@ public final class MenuEconCatalog {
             "(?:luckperms:)?(?:lp|luckperms)\\s+(?:user|u)\\s+\\S+\\s+parent\\s+(?:add|addtemp|set)\\s+([a-zA-Z0-9_.-]{1,32})",
             Pattern.CASE_INSENSITIVE
     );
+    private static final Pattern CONNECT_TAG = Pattern.compile(
+            "^\\[(?:connect|bungee|server|send)]\\s+([a-zA-Z0-9_.-]{1,32})\\b",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern SERVER_CMD = Pattern.compile(
+            "^(?:bungee:|velocity:|proxy:)?(?:server|connect|bungee)\\s+([a-zA-Z0-9_.-]{1,32})(?:\\s|$)",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern SEND_CMD = Pattern.compile(
+            "^(?:(?:ajqueue:)?ajqueue\\s+(?:send|queue)|(?:bungee:)?send|btp|stp|queue)\\s+(?:%[^%]+%|\\{[^}]+}|@p|\\S+)\\s+([a-zA-Z0-9_.-]{1,32})(?:\\s|$)",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern SINGLE_QUEUE_CMD = Pattern.compile(
+            "^(?:ajqueue|queue)\\s+([a-zA-Z0-9_.-]{1,32})(?:\\s|$)",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Set<String> NON_TARGET_SERVER_WORDS = Set.of(
+            "list", "info", "help", "reload", "status", "toggle", "gui", "open", "menu",
+            "leave", "exit", "cancel", "pause", "confirm", "player", "console", "true", "false"
+    );
+
+    public record ClusterSwitchEntry(
+            String sourceType,
+            String sourceName,
+            String itemKey,
+            String displayName,
+            String targetServer,
+            Set<Integer> slots
+    ) {
+        public String resolvedTargetKey() {
+            String raw = (targetServer != null && !targetServer.isBlank())
+                    ? targetServer
+                    : inferClusterSlug(displayName, itemKey);
+            return FeatureRegistry.sanitizeKey(raw);
+        }
+
+        public String resolvedLabel() {
+            String clean = cleanClusterLabel(displayName, resolvedTargetKey());
+            return clean.isBlank() ? resolvedTargetKey() : clean;
+        }
+    }
 
     public record CatalogEntry(
             String menuType,
@@ -90,6 +131,10 @@ public final class MenuEconCatalog {
     private final Map<String, List<CatalogEntry>> byMenu = new ConcurrentHashMap<>();
     private final Map<String, CatalogEntry> byLpGroup = new ConcurrentHashMap<>();
     private final Map<String, List<String>> menuKeysByTitle = new ConcurrentHashMap<>();
+    private final Map<String, List<ClusterSwitchEntry>> switchByMenu = new ConcurrentHashMap<>();
+    private final Map<String, ClusterSwitchEntry> npcSwitchByName = new ConcurrentHashMap<>();
+    private final Set<String> selectorMenus = ConcurrentHashMap.newKeySet();
+    private final Map<String, List<String>> switchMenuKeysByTitle = new ConcurrentHashMap<>();
 
     public static String normalizeMenuType(String menuType) {
         if (menuType == null || menuType.isBlank()) {
@@ -112,6 +157,10 @@ public final class MenuEconCatalog {
         byMenu.clear();
         byLpGroup.clear();
         menuKeysByTitle.clear();
+        switchByMenu.clear();
+        npcSwitchByName.clear();
+        selectorMenus.clear();
+        switchMenuKeysByTitle.clear();
         if (pluginsDir == null || !pluginsDir.isDirectory()) {
             return;
         }
@@ -124,6 +173,77 @@ public final class MenuEconCatalog {
                 "KaMenu/menus", "KaMenu/inventories", "KaMenu/gui_menus"
         }) {
             scanFolderOnce(new File(pluginsDir, rel), "", "kamenu", scannedDirs);
+        }
+        scanFancyNpcsYaml(new File(pluginsDir, "FancyNpcs/npcs.yml"));
+    }
+
+    private void scanFancyNpcsYaml(File npcsFile) {
+        if (npcsFile == null || !npcsFile.isFile()) {
+            return;
+        }
+        try {
+            YamlConfiguration yaml = YamlConfiguration.loadConfiguration(npcsFile);
+            ConfigurationSection npcs = yaml.getConfigurationSection("npcs");
+            if (npcs == null) {
+                return;
+            }
+            for (String id : npcs.getKeys(false)) {
+                ConfigurationSection npcSec = npcs.getConfigurationSection(id);
+                if (npcSec == null) {
+                    continue;
+                }
+                String name = npcSec.getString("name", "").trim();
+                String rawDisplay = npcSec.getString("displayName", "");
+                if ("<empty>".equalsIgnoreCase(rawDisplay.trim())) {
+                    rawDisplay = "";
+                }
+                String display = stripColors(rawDisplay);
+                String targetServer = null;
+                ConfigurationSection actionsSec = npcSec.getConfigurationSection("actions");
+                if (actionsSec != null) {
+                    for (String triggerKey : actionsSec.getKeys(false)) {
+                        ConfigurationSection trig = actionsSec.getConfigurationSection(triggerKey);
+                        if (trig == null) {
+                            continue;
+                        }
+                        for (String orderKey : trig.getKeys(false)) {
+                            ConfigurationSection act = trig.getConfigurationSection(orderKey);
+                            if (act == null) {
+                                continue;
+                            }
+                            String actName = act.getString("action", "");
+                            String actVal = act.getString("value", "");
+                            String parsed = extractServerTargetFromAction(actName, actVal);
+                            if (parsed != null) {
+                                targetServer = parsed;
+                                break;
+                            }
+                        }
+                        if (targetServer != null) {
+                            break;
+                        }
+                    }
+                }
+                if (targetServer == null || targetServer.isBlank()) {
+                    continue;
+                }
+                ClusterSwitchEntry entry = new ClusterSwitchEntry(
+                        "npc",
+                        "fancy_npcs",
+                        FeatureRegistry.sanitizeKey(!name.isBlank() ? name : id),
+                        !display.isBlank() ? display : name,
+                        targetServer,
+                        Set.of()
+                );
+                if (!name.isBlank()) {
+                    npcSwitchByName.putIfAbsent(FeatureRegistry.sanitizeKey(name), entry);
+                    npcSwitchByName.putIfAbsent(name.toLowerCase(Locale.ROOT), entry);
+                }
+                if (!display.isBlank()) {
+                    npcSwitchByName.putIfAbsent(FeatureRegistry.sanitizeKey(buildItemSlug(display)), entry);
+                }
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -222,6 +342,7 @@ public final class MenuEconCatalog {
         String cleanMenu = FeatureRegistry.sanitizeKey(menuName);
         String menuKey = cleanType + ":" + cleanMenu;
         List<CatalogEntry> entries = new ArrayList<>();
+        List<ClusterSwitchEntry> switchEntries = new ArrayList<>();
 
         String[] itemContainerKeys = { "items", "buttons", "contents" };
         for (String containerKey : itemContainerKeys) {
@@ -232,17 +353,40 @@ public final class MenuEconCatalog {
                     if (sec == null) {
                         continue;
                     }
-                    parseItemSection(cleanType, cleanMenu, itemKey, sec, entries);
+                    parseItemSection(cleanType, cleanMenu, itemKey, sec, entries, switchEntries);
                 }
             }
         }
         if (!entries.isEmpty()) {
             byMenu.put(menuKey, List.copyOf(entries));
-            registerMenuTitles(menuKey, root);
+            registerMenuTitles(menuKey, root, menuKeysByTitle);
+        }
+        if (!switchEntries.isEmpty()) {
+            switchByMenu.put(menuKey, List.copyOf(switchEntries));
+            selectorMenus.add(menuKey);
+            registerMenuTitles(menuKey, root, switchMenuKeysByTitle);
+        } else if (isLikelySelectorName(cleanMenu) || isSelectorTitle(extractRawMenuTitle(root))) {
+            selectorMenus.add(menuKey);
+            registerMenuTitles(menuKey, root, switchMenuKeysByTitle);
         }
     }
 
-    private void registerMenuTitles(String menuKey, ConfigurationSection root) {
+    private static String extractRawMenuTitle(ConfigurationSection root) {
+        for (String raw : new String[] {
+                root.getString("menu_title"),
+                root.getString("title"),
+                root.getString("name"),
+                root.isConfigurationSection("menu") ? root.getConfigurationSection("menu").getString("title") : null,
+                root.isConfigurationSection("dialog") ? root.getConfigurationSection("dialog").getString("title") : null
+        }) {
+            if (raw != null && !raw.isBlank()) {
+                return raw;
+            }
+        }
+        return "";
+    }
+
+    private void registerMenuTitles(String menuKey, ConfigurationSection root, Map<String, List<String>> targetMap) {
         String[] rawCandidates = {
                 root.getString("menu_title"),
                 root.getString("title"),
@@ -259,7 +403,7 @@ public final class MenuEconCatalog {
             if (titleSlug.isBlank() || "item".equals(titleSlug)) {
                 continue;
             }
-            menuKeysByTitle.compute(titleSlug, (k, prev) -> {
+            targetMap.compute(titleSlug, (k, prev) -> {
                 List<String> updated = prev == null ? new ArrayList<>() : new ArrayList<>(prev);
                 if (!updated.contains(menuKey)) {
                     updated.add(menuKey);
@@ -274,7 +418,8 @@ public final class MenuEconCatalog {
             String menuName,
             String itemKey,
             ConfigurationSection sec,
-            List<CatalogEntry> out
+            List<CatalogEntry> out,
+            List<ClusterSwitchEntry> switchOut
     ) {
         String rawName = sec.getString("display_name");
         if (rawName == null || rawName.isBlank()) {
@@ -314,10 +459,15 @@ public final class MenuEconCatalog {
         long earnAmt = 0L;
         String lpGroup = null;
 
+        String spendTargetServer = null;
         for (String cmd : allCmds) {
             String trimmed = cmd.trim();
             if (trimmed.isEmpty()) {
                 continue;
+            }
+            String targetFromCmd = extractServerTargetFromLine(trimmed);
+            if (targetFromCmd != null && spendTargetServer == null) {
+                spendTargetServer = targetFromCmd;
             }
             Matcher dmTag = DM_POINTS_TAG.matcher(trimmed);
             if (dmTag.find()) {
@@ -377,6 +527,16 @@ public final class MenuEconCatalog {
             if (lpGroup != null && !lpGroup.isBlank() && amt > 0L) {
                 byLpGroup.putIfAbsent(lpGroup, entry);
             }
+        }
+        if (spendTargetServer != null && !spendTargetServer.isBlank()) {
+            switchOut.add(new ClusterSwitchEntry(
+                    menuType,
+                    menuName,
+                    FeatureRegistry.sanitizeKey(itemKey),
+                    cleanDisplay,
+                    spendTargetServer,
+                    slots
+            ));
         }
     }
 
@@ -513,6 +673,12 @@ public final class MenuEconCatalog {
         if (directPts > 0L) {
             dest.add("[takepoints] " + directPts);
         }
+        for (String srvKey : new String[] { "server", "connect", "bungee", "target_server", "target-server", "switch_server" }) {
+            String srv = sec.getString(srvKey);
+            if (srv != null && !srv.isBlank()) {
+                dest.add("[connect] " + srv.trim());
+            }
+        }
 
         for (String clickKey : new String[] {
                 "left_click", "right_click", "shift_left_click", "shift_right_click", "middle_click",
@@ -543,6 +709,17 @@ public final class MenuEconCatalog {
             dest.add(single);
         }
         String type = aSec.getString("type", "").trim().toLowerCase(Locale.ROOT);
+        if ("connect".equals(type) || "bungee".equals(type) || "server".equals(type)
+                || "send".equals(type) || "send_to_server".equals(type)) {
+            String srv = firstNonBlank(aSec.getString("server"), aSec.getString("value"), aSec.getString("target"));
+            if (srv != null) {
+                dest.add("[connect] " + srv);
+            }
+        }
+        String directSrv = firstNonBlank(aSec.getString("server"), aSec.getString("connect"));
+        if (directSrv != null) {
+            dest.add("[connect] " + directSrv);
+        }
         long amt = aSec.getLong("amount", 0L);
         if (amt > 0L && (type.contains("point") || type.contains("take_points") || type.contains("give_points"))) {
             String action = aSec.getString("action", "");
@@ -574,6 +751,27 @@ public final class MenuEconCatalog {
             }
         }
         Object rawType = map.get("type");
+        if (rawType != null) {
+            String type = String.valueOf(rawType).trim().toLowerCase(Locale.ROOT);
+            if ("connect".equals(type) || "bungee".equals(type) || "server".equals(type)
+                    || "send".equals(type) || "send_to_server".equals(type)) {
+                Object srvObj = map.get("server") != null ? map.get("server")
+                        : (map.get("value") != null ? map.get("value") : map.get("target"));
+                if (srvObj != null) {
+                    String srv = String.valueOf(srvObj).trim();
+                    if (!srv.isEmpty()) {
+                        dest.add("[connect] " + srv);
+                    }
+                }
+            }
+        }
+        Object directMapSrv = map.get("server") != null ? map.get("server") : map.get("connect");
+        if (directMapSrv != null) {
+            String srv = String.valueOf(directMapSrv).trim();
+            if (!srv.isEmpty()) {
+                dest.add("[connect] " + srv);
+            }
+        }
         Object rawAmt = map.get("amount");
         if (rawType != null && rawAmt != null) {
             String type = String.valueOf(rawType).trim().toLowerCase(Locale.ROOT);
@@ -722,6 +920,252 @@ public final class MenuEconCatalog {
             sum += list.size();
         }
         return sum;
+    }
+
+    public ClusterSwitchEntry lookupClusterSwitch(String menuType, String menuName, int rawSlot, String clickedItemDisplay) {
+        if (menuName == null || menuName.isBlank()) {
+            return null;
+        }
+        String key = normalizeMenuType(menuType) + ":" + FeatureRegistry.sanitizeKey(menuName);
+        List<ClusterSwitchEntry> list = switchByMenu.get(key);
+        if (list == null || list.isEmpty()) {
+            return null;
+        }
+        return matchSwitchEntryInList(list, rawSlot, clickedItemDisplay);
+    }
+
+    public ClusterSwitchEntry lookupClusterSwitchByTitle(String inventoryTitle, int rawSlot, String clickedItemDisplay) {
+        if (inventoryTitle == null || inventoryTitle.isBlank()) {
+            return null;
+        }
+        String titleSlug = buildItemSlug(inventoryTitle);
+        if (titleSlug.isBlank() || "item".equals(titleSlug)) {
+            return null;
+        }
+        List<String> keys = switchMenuKeysByTitle.get(titleSlug);
+        if (keys == null || keys.isEmpty()) {
+            return null;
+        }
+        for (String menuKey : keys) {
+            List<ClusterSwitchEntry> list = switchByMenu.get(menuKey);
+            if (list == null || list.isEmpty()) {
+                continue;
+            }
+            ClusterSwitchEntry matched = matchSwitchEntryInList(list, rawSlot, clickedItemDisplay);
+            if (matched != null) {
+                return matched;
+            }
+        }
+        return null;
+    }
+
+    private ClusterSwitchEntry matchSwitchEntryInList(List<ClusterSwitchEntry> list, int rawSlot, String clickedItemDisplay) {
+        String needle = stripColors(clickedItemDisplay).toLowerCase(Locale.ROOT);
+        if (!needle.isEmpty()) {
+            for (ClusterSwitchEntry entry : list) {
+                String candidate = entry.displayName().toLowerCase(Locale.ROOT);
+                if (candidate.isEmpty()) {
+                    continue;
+                }
+                if (candidate.equals(needle) || needle.contains(candidate) || candidate.contains(needle)
+                        || matchesPlaceholderTemplate(candidate, needle)) {
+                    if (rawSlot < 0 || entry.slots().isEmpty() || entry.slots().contains(rawSlot)) {
+                        return entry;
+                    }
+                }
+            }
+            for (ClusterSwitchEntry entry : list) {
+                String candidate = entry.displayName().toLowerCase(Locale.ROOT);
+                if (!candidate.isEmpty() && (candidate.equals(needle) || needle.contains(candidate)
+                        || candidate.contains(needle) || matchesPlaceholderTemplate(candidate, needle))) {
+                    return entry;
+                }
+            }
+        }
+        if (rawSlot >= 0) {
+            for (ClusterSwitchEntry entry : list) {
+                if (entry.slots().contains(rawSlot)) {
+                    return entry;
+                }
+            }
+        }
+        return null;
+    }
+
+    public ClusterSwitchEntry lookupNpcSwitch(String npcNameOrDisplay) {
+        if (npcNameOrDisplay == null || npcNameOrDisplay.isBlank()) {
+            return null;
+        }
+        ClusterSwitchEntry exact = npcSwitchByName.get(npcNameOrDisplay.trim().toLowerCase(Locale.ROOT));
+        if (exact != null) {
+            return exact;
+        }
+        ClusterSwitchEntry sanitized = npcSwitchByName.get(FeatureRegistry.sanitizeKey(npcNameOrDisplay));
+        if (sanitized != null) {
+            return sanitized;
+        }
+        return npcSwitchByName.get(buildItemSlug(npcNameOrDisplay));
+    }
+
+    public boolean isSelectorMenu(String menuType, String menuName) {
+        if (menuName == null || menuName.isBlank()) {
+            return false;
+        }
+        String cleanMenu = FeatureRegistry.sanitizeKey(menuName);
+        String key = normalizeMenuType(menuType) + ":" + cleanMenu;
+        return selectorMenus.contains(key) || isLikelySelectorName(cleanMenu);
+    }
+
+    public static boolean isLikelySelectorName(String cleanMenu) {
+        if (cleanMenu == null || cleanMenu.isBlank()) {
+            return false;
+        }
+        String low = cleanMenu.toLowerCase(Locale.ROOT);
+        return low.contains("choncum")
+                || low.contains("chon_cum")
+                || low.contains("chonc")
+                || low.contains("selector")
+                || low.contains("server_list")
+                || low.contains("servers")
+                || low.contains("cluster")
+                || low.contains("chedo")
+                || low.contains("che_do")
+                || "cum".equals(low)
+                || "server".equals(low)
+                || "servers".equals(low)
+                || "play".equals(low)
+                || "games".equals(low)
+                || "menu".equals(low);
+    }
+
+    public static boolean isSelectorTitle(String rawTitle) {
+        if (rawTitle == null || rawTitle.isBlank()) {
+            return false;
+        }
+        String slug = buildItemSlug(rawTitle);
+        return slug.contains("chon_cum")
+                || slug.contains("choncum")
+                || slug.contains("may_chu")
+                || slug.contains("che_do")
+                || slug.contains("selector")
+                || slug.contains("server")
+                || slug.contains("cluster")
+                || slug.contains("cum_choi");
+    }
+
+    public static String extractServerTargetFromAction(String actionName, String actionValue) {
+        if (actionValue == null || actionValue.isBlank()) {
+            return null;
+        }
+        String actLow = actionName == null ? "" : actionName.trim().toLowerCase(Locale.ROOT);
+        if ("send_to_server".equals(actLow) || "connect".equals(actLow)
+                || "bungee".equals(actLow) || "server".equals(actLow)) {
+            return sanitizeServerToken(actionValue);
+        }
+        if (actLow.contains("command") || actLow.isEmpty()) {
+            return extractServerTargetFromLine(actionValue);
+        }
+        return null;
+    }
+
+    public static String extractServerTargetFromLine(String rawLine) {
+        if (rawLine == null || rawLine.isBlank()) {
+            return null;
+        }
+        String trimmed = rawLine.trim();
+        Matcher cm = CONNECT_TAG.matcher(trimmed);
+        if (cm.find()) {
+            return sanitizeServerToken(cm.group(1));
+        }
+        String stripped = trimmed;
+        while (stripped.startsWith("[") && stripped.contains("]")) {
+            int end = stripped.indexOf(']');
+            stripped = stripped.substring(end + 1).trim();
+        }
+        if (stripped.regionMatches(true, 0, "console:", 0, 8)
+                || stripped.regionMatches(true, 0, "command:", 0, 8)
+                || stripped.regionMatches(true, 0, "player:", 0, 7)) {
+            int idx = stripped.indexOf(':');
+            stripped = stripped.substring(idx + 1).trim();
+        }
+        if (stripped.startsWith("/")) {
+            stripped = stripped.substring(1).trim();
+        }
+        Matcher sm = SERVER_CMD.matcher(stripped);
+        if (sm.find()) {
+            return sanitizeServerToken(sm.group(1));
+        }
+        Matcher sendM = SEND_CMD.matcher(stripped);
+        if (sendM.find()) {
+            return sanitizeServerToken(sendM.group(1));
+        }
+        Matcher singleQueue = SINGLE_QUEUE_CMD.matcher(stripped);
+        if (singleQueue.find()) {
+            return sanitizeServerToken(singleQueue.group(1));
+        }
+        return null;
+    }
+
+    private static String sanitizeServerToken(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String t = raw.trim();
+        if (t.startsWith("%") || t.startsWith("{")) {
+            return null;
+        }
+        String clean = FeatureRegistry.sanitizeKey(t);
+        if (clean.isBlank() || "unknown".equals(clean) || NON_TARGET_SERVER_WORDS.contains(clean)) {
+            return null;
+        }
+        return clean;
+    }
+
+    public static String cleanClusterLabel(String rawDisplay, String fallback) {
+        String clean = stripColors(rawDisplay);
+        if (clean.isBlank()) {
+            return fallback == null ? "" : fallback;
+        }
+        String trimmed = clean
+                .replaceAll("\\s*\\([^)]*\\)\\s*", " ")
+                .replaceAll("\\s*\\[[^\\]]*]\\s*", " ")
+                .replaceAll("(?i)\\b(?:bam de vao|click to join|click to play|nhan de vao|chon cum|may chu)\\b", " ")
+                .replaceAll("[▶►»•|]+", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (trimmed.isBlank()) {
+            return clean;
+        }
+        return trimmed.length() > 36 ? trimmed.substring(0, 36).trim() : trimmed;
+    }
+
+    public static String inferClusterSlug(String rawDisplay, String fallback) {
+        String label = cleanClusterLabel(rawDisplay, "");
+        if (!label.isBlank()) {
+            String slug = buildItemSlug(label);
+            if (!slug.isBlank() && !"item".equals(slug) && !"unknown".equals(slug)) {
+                return slug;
+            }
+        }
+        if (fallback != null && !fallback.isBlank()) {
+            String slug = buildItemSlug(fallback);
+            if (!slug.isBlank() && !"item".equals(slug)) {
+                return slug;
+            }
+        }
+        return "cluster";
+    }
+
+    private static String firstNonBlank(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (String v : values) {
+            if (v != null && !v.isBlank()) {
+                return v.trim();
+            }
+        }
+        return null;
     }
 
     public static CatalogEntry synthesizeClickEntry(

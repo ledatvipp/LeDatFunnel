@@ -11,6 +11,7 @@ import com.ledat.funnel.core.HeatmapMath;
 import com.ledat.funnel.core.HeatmapScopePolicy;
 import com.ledat.funnel.core.MenuEconCatalog;
 import com.ledat.funnel.core.MenuEconCatalog.CatalogEntry;
+import com.ledat.funnel.core.MenuEconCatalog.ClusterSwitchEntry;
 import com.ledat.funnel.core.PlayerPdcCodec;
 import com.ledat.funnel.core.PlayerPdcCodec.FunnelProgress;
 import com.ledat.funnel.core.PlayerPdcCodec.PdcState;
@@ -20,6 +21,7 @@ import com.ledat.funnel.core.QuitClassifier;
 import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.hook.AuthMeLobbyHook;
 import com.ledat.funnel.hook.HookManager;
+import com.ledat.funnel.hook.LeDatSignLobbyHook;
 import com.ledat.funnel.model.DurationBucket;
 import com.ledat.funnel.model.EconFlowKind;
 import com.ledat.funnel.model.FeatureKind;
@@ -133,6 +135,12 @@ public final class TrackingService {
         volatile String lastGenericItemDisplay;
         volatile int lastGenericMenuSlot = -1;
         volatile long lastGenericClickMs;
+        volatile String pendingSwitchChannel;
+        volatile String pendingSwitchSource;
+        volatile String pendingSwitchTarget;
+        volatile String pendingSwitchLabel;
+        volatile boolean pendingSwitchExplicit;
+        volatile long pendingSwitchMs;
 
         boolean movedFromSpawn;
         boolean engaged;
@@ -552,6 +560,39 @@ public final class TrackingService {
         boolean diedPvp = diedRecently && session.lastDeathByPvp;
         boolean diedPve = diedRecently && !session.lastDeathByPvp;
 
+        boolean cleanDisconnect = !kickedOrTimeout
+                && !session.resourcePackFailed
+                && !player.isDead()
+                && quitReason == PlayerQuitEvent.QuitReason.DISCONNECTED;
+        long nowMs = System.currentTimeMillis();
+        long maxSwitchWindowMs = session.pendingSwitchExplicit ? 30_000L : 20_000L;
+        boolean isLobbyTransfer = cleanDisconnect
+                && session.pendingSwitchTarget != null
+                && !session.pendingSwitchTarget.isBlank()
+                && session.pendingSwitchMs > 0L
+                && (nowMs - session.pendingSwitchMs) <= maxSwitchWindowMs;
+        if (isLobbyTransfer) {
+            String targetKey = FeatureRegistry.sanitizeKey(session.pendingSwitchTarget);
+            String targetLabel = (session.pendingSwitchLabel != null && !session.pendingSwitchLabel.isBlank())
+                    ? session.pendingSwitchLabel
+                    : targetKey;
+            if (!session.pendingSwitchExplicit) {
+                recordFeature(player, "lobby_pick:" + targetKey, FeatureKind.ADOPTION,
+                        "Click chọn cụm: " + targetLabel, true);
+            }
+            recordFeature(player, "lobby_transfer", FeatureKind.ADOPTION,
+                    "Rời Lobby sang cụm chơi", true);
+            recordFeature(player, "lobby_transfer:" + targetKey, FeatureKind.ADOPTION,
+                    "Chuyển sang cụm: " + targetLabel, true);
+            if (isTrackedFunnel(AuthMeLobbyHook.FUNNEL_KEY)) {
+                recordStep(player, AuthMeLobbyHook.FUNNEL_KEY, 4, null, true);
+            }
+            session.lastContextTag = "switch:" + targetKey;
+            session.lastContextEpochSec = now;
+            session.engaged = true;
+            session.usedMenuOrCmd = true;
+        }
+
         boolean completedTutorialRecently = session.tutorialCompletedEpochSec > 0
                 && (now - session.tutorialCompletedEpochSec) <= 600L;
 
@@ -571,7 +612,8 @@ public final class TrackingService {
             recordFeature(player, "friction:quit_after_tutorial", FeatureKind.FRICTION,
                     FeatureRegistry.defaultDisplayName("friction:quit_after_tutorial"));
         }
-        if (cfg.trackQuitContext()
+        if (!isLobbyTransfer
+                && cfg.trackQuitContext()
                 && session.lastContextTag != null
                 && !session.lastContextTag.isBlank()
                 && (now - session.lastContextEpochSec) <= 300L
@@ -846,15 +888,27 @@ public final class TrackingService {
     }
 
     public void handleCommand(Player player, String commandLabel) {
-        handleCommand(player, commandLabel, false);
+        handleCommand(player, commandLabel, false, null);
     }
 
     public void handleCommand(Player player, String commandLabel, boolean unknownCommand) {
+        handleCommand(player, commandLabel, unknownCommand, null);
+    }
+
+    public void handleCommand(Player player, String commandLabel, boolean unknownCommand, String rawCommandLine) {
         SessionState session = sessions.get(player.getUniqueId());
         if (session == null) {
             return;
         }
         String normalized = commandLabel == null ? "" : commandLabel.toLowerCase();
+        if (rawCommandLine != null && !rawCommandLine.isBlank()) {
+            String switchTarget = MenuEconCatalog.extractServerTargetFromLine(rawCommandLine);
+            if (switchTarget != null) {
+                session.usedMenuOrCmd = true;
+                session.engaged = true;
+                recordClusterSelection(player, session, "cmd", normalized, switchTarget, switchTarget, true, true);
+            }
+        }
         CompiledConfig cfg = config;
         if (unknownCommand) {
             if (cfg.trackUnknownCommands() && !normalized.isBlank() && !cfg.ignoredCommands().contains(normalized)) {
@@ -901,6 +955,16 @@ public final class TrackingService {
     }
 
     public void handleNpcInteract(Player player, String npcName) {
+        handleNpcInteract(player, npcName, "", null, false);
+    }
+
+    public void handleNpcInteract(
+            Player player,
+            String npcName,
+            String npcDisplayName,
+            String actionTargetServer,
+            boolean opensMenu
+    ) {
         if (player == null || isExempt(player)) {
             return;
         }
@@ -912,18 +976,46 @@ public final class TrackingService {
         session.engaged = true;
         triggerByType(player, TriggerType.NPC_INTERACT, null, npcName == null ? "" : npcName, 0);
         recordFeature(player, "fancynpcs", FeatureKind.ADOPTION, "Tương tác NPC");
-        if (config.trackPerNpcFeature() && npcName != null && !npcName.isBlank()) {
-            String cleanNpc = FeatureRegistry.sanitizeKey(npcName);
+        String cleanNpc = (npcName != null && !npcName.isBlank()) ? FeatureRegistry.sanitizeKey(npcName) : "";
+        if (config.trackPerNpcFeature() && !cleanNpc.isBlank()) {
             recordFeature(player, "npc:" + cleanNpc, FeatureKind.ADOPTION, "NPC: " + cleanNpc);
         }
         if (isTrackedFunnel(AuthMeLobbyHook.FUNNEL_KEY)) {
             recordStep(player, AuthMeLobbyHook.FUNNEL_KEY, 3, null);
         }
+        if (!opensMenu) {
+            ClusterSwitchEntry yamlSwitch = actionTargetServer != null
+                    ? null
+                    : menuCatalog.lookupNpcSwitch(!npcName.isBlank() ? npcName : npcDisplayName);
+            String target = actionTargetServer != null && !actionTargetServer.isBlank()
+                    ? FeatureRegistry.sanitizeKey(actionTargetServer)
+                    : (yamlSwitch != null ? yamlSwitch.resolvedTargetKey() : null);
+            boolean explicit = target != null && !target.isBlank();
+            if (!explicit && isLobbyEnvironment(config) && (!npcName.isBlank() || !npcDisplayName.isBlank())) {
+                target = MenuEconCatalog.inferClusterSlug(npcDisplayName, npcName);
+            }
+            if (target != null && !target.isBlank() && !"cluster".equals(target) && !"unknown".equals(target)) {
+                String friendly = !npcDisplayName.isBlank()
+                        ? MenuEconCatalog.cleanClusterLabel(npcDisplayName, target)
+                        : (yamlSwitch != null ? yamlSwitch.resolvedLabel() : MenuEconCatalog.cleanClusterLabel(npcName, target));
+                recordClusterSelection(player, session, "npc", cleanNpc.isBlank() ? "fancynpcs" : cleanNpc, target, friendly, explicit, explicit);
+            }
+        }
     }
 
     public boolean recordFeature(Player player, String featureKey, FeatureKind kind, String displayName) {
+        return recordFeature(player, featureKey, kind, displayName, false);
+    }
+
+    public boolean recordFeature(
+            Player player,
+            String featureKey,
+            FeatureKind kind,
+            String displayName,
+            boolean allowOfflineOnQuit
+    ) {
         CompiledConfig cfg = config;
-        if (!cfg.featuresEnabled() || player == null || !player.isOnline() || isExempt(player)) {
+        if (!cfg.featuresEnabled() || player == null || (!allowOfflineOnQuit && !player.isOnline()) || isExempt(player)) {
             return false;
         }
         SessionState session = sessions.get(player.getUniqueId());
@@ -976,7 +1068,17 @@ public final class TrackingService {
      * Records a step for a configured or dynamically registered (e.g. TurtleTutorial) funnel.
      */
     public boolean recordStep(Player player, String funnelKey, int step, FunnelDef dynamicDefIfMissing) {
-        if (player == null || !player.isOnline() || isExempt(player)) {
+        return recordStep(player, funnelKey, step, dynamicDefIfMissing, false);
+    }
+
+    public boolean recordStep(
+            Player player,
+            String funnelKey,
+            int step,
+            FunnelDef dynamicDefIfMissing,
+            boolean allowOfflineOnQuit
+    ) {
+        if (player == null || (!allowOfflineOnQuit && !player.isOnline()) || isExempt(player)) {
             return false;
         }
         SessionState session = sessions.get(player.getUniqueId());
@@ -1417,6 +1519,21 @@ public final class TrackingService {
         } else if (!cleanMenu.isBlank()) {
             setPlayerContext(player, cleanType + ":" + cleanMenu);
         }
+
+        ClusterSwitchEntry sw = menuCatalog.lookupClusterSwitch(cleanType, cleanMenu, rawSlot, cleanItem);
+        boolean isSelector = menuCatalog.isSelectorMenu(cleanType, cleanMenu);
+        if (sw != null) {
+            recordClusterSelection(
+                    player, session, cleanType, cleanMenu, sw.resolvedTargetKey(), sw.resolvedLabel(), true, true);
+        } else if ((isSelector || (isLobbyEnvironment(config) && !isNonSelectorMenuName(cleanMenu)))
+                && match == null
+                && !cleanItem.isBlank()
+                && !isUiChromeItem(cleanItem)) {
+            String target = MenuEconCatalog.inferClusterSlug(cleanItem, cleanMenu);
+            String friendly = MenuEconCatalog.cleanClusterLabel(cleanItem, target);
+            recordClusterSelection(
+                    player, session, cleanType, cleanMenu, target, friendly, isSelector, isSelector);
+        }
     }
 
     public void recordGenericGuiClick(Player player, String guiTitle, String itemDisplayName) {
@@ -1442,6 +1559,103 @@ public final class TrackingService {
         session.lastGenericItemDisplay = cleanItem;
         session.lastGenericMenuSlot = rawSlot;
         session.lastGenericClickMs = System.currentTimeMillis();
+
+        ClusterSwitchEntry sw = menuCatalog.lookupClusterSwitchByTitle(cleanTitle, rawSlot, cleanItem);
+        boolean isSelector = MenuEconCatalog.isSelectorTitle(cleanTitle);
+        String titleSlug = MenuEconCatalog.buildItemSlug(cleanTitle);
+        if (sw != null) {
+            recordClusterSelection(
+                    player, session, "gui", titleSlug, sw.resolvedTargetKey(), sw.resolvedLabel(), true, true);
+        } else if ((isSelector || (isLobbyEnvironment(config) && !isNonSelectorMenuName(titleSlug)))
+                && !cleanItem.isBlank()
+                && !isUiChromeItem(cleanItem)) {
+            String target = MenuEconCatalog.inferClusterSlug(cleanItem, titleSlug);
+            String friendly = MenuEconCatalog.cleanClusterLabel(cleanItem, target);
+            recordClusterSelection(
+                    player, session, "gui", titleSlug, target, friendly, isSelector, isSelector);
+        }
+    }
+
+    private void recordClusterSelection(
+            Player player,
+            SessionState session,
+            String channel,
+            String sourceName,
+            String targetKey,
+            String friendlyLabel,
+            boolean explicitTransfer,
+            boolean recordPickImmediately
+    ) {
+        String cleanTarget = FeatureRegistry.sanitizeKey(targetKey);
+        if (cleanTarget.isBlank() || "unknown".equals(cleanTarget) || "item".equals(cleanTarget) || "cluster".equals(cleanTarget)) {
+            return;
+        }
+        String label = (friendlyLabel == null || friendlyLabel.isBlank()) ? cleanTarget : friendlyLabel;
+        session.pendingSwitchChannel = channel;
+        session.pendingSwitchSource = sourceName;
+        session.pendingSwitchTarget = cleanTarget;
+        session.pendingSwitchLabel = label;
+        session.pendingSwitchExplicit = explicitTransfer;
+        session.pendingSwitchMs = System.currentTimeMillis();
+        if (explicitTransfer) {
+            setPlayerContext(player, "switch:" + cleanTarget);
+        }
+        if (isTrackedFunnel(AuthMeLobbyHook.FUNNEL_KEY)) {
+            recordStep(player, AuthMeLobbyHook.FUNNEL_KEY, 3, null);
+        }
+        if (recordPickImmediately) {
+            recordFeature(player, "lobby_pick:" + cleanTarget, FeatureKind.ADOPTION, "Click chọn cụm: " + label);
+        }
+    }
+
+    private boolean isLobbyEnvironment(CompiledConfig cfg) {
+        if (isTrackedFunnel(AuthMeLobbyHook.FUNNEL_KEY) || isTrackedFunnel(LeDatSignLobbyHook.FUNNEL_KEY)) {
+            return true;
+        }
+        String srv = cfg != null && cfg.serverId() != null ? cfg.serverId().toLowerCase(Locale.ROOT) : "";
+        return srv.contains("lobby") || srv.contains("hub") || srv.contains("sanh");
+    }
+
+    private static boolean isUiChromeItem(String cleanItem) {
+        String slug = MenuEconCatalog.buildItemSlug(cleanItem);
+        return "dong".equals(slug)
+                || "close".equals(slug)
+                || "back".equals(slug)
+                || "quay_lai".equals(slug)
+                || "thoat".equals(slug)
+                || "exit".equals(slug)
+                || "cancel".equals(slug)
+                || "huy".equals(slug)
+                || "next".equals(slug)
+                || "previous".equals(slug)
+                || "prev".equals(slug)
+                || "trang_sau".equals(slug)
+                || "trang_truoc".equals(slug)
+                || "next_page".equals(slug)
+                || "previous_page".equals(slug)
+                || "glass".equals(slug)
+                || "border".equals(slug)
+                || "item".equals(slug);
+    }
+
+    private static boolean isNonSelectorMenuName(String cleanMenu) {
+        if (cleanMenu == null || cleanMenu.isBlank()) {
+            return false;
+        }
+        String low = cleanMenu.toLowerCase(Locale.ROOT);
+        return low.contains("checkin")
+                || low.contains("diemdanh")
+                || low.contains("luckywheel")
+                || low.contains("vongquay")
+                || low.contains("referral")
+                || low.contains("discord")
+                || low.contains("settings")
+                || low.contains("caidat")
+                || low.contains("cosmetic")
+                || low.contains("profile")
+                || low.contains("hoso")
+                || low.contains("napthe")
+                || low.contains("topup");
     }
 
     public CatalogEntry resolveRecentGenericCatalogEntry(UUID uuid, long absAmount, boolean isEarn) {
@@ -1587,6 +1801,11 @@ public final class TrackingService {
         recordFeature(player, cleanProvider, FeatureKind.ADOPTION, FeatureRegistry.defaultDisplayName(cleanProvider));
         if (config.trackPerMenuFeature() && !cleanMenu.isBlank()) {
             recordFeature(player, combinedTag, FeatureKind.ADOPTION, cleanProvider + ": " + cleanMenu);
+        }
+        if (isTrackedFunnel(AuthMeLobbyHook.FUNNEL_KEY)
+                && (menuCatalog.isSelectorMenu(MenuEconCatalog.normalizeMenuType(provider), cleanMenu)
+                || MenuEconCatalog.isLikelySelectorName(cleanMenu))) {
+            recordStep(player, AuthMeLobbyHook.FUNNEL_KEY, 3, null);
         }
         if (!cleanMenu.isBlank()) {
             triggerByType(player, TriggerType.MENU_OPEN, null, cleanMenu, 0);

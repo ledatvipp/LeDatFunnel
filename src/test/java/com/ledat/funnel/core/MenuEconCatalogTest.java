@@ -1,6 +1,7 @@
 package com.ledat.funnel.core;
 
 import com.ledat.funnel.core.MenuEconCatalog.CatalogEntry;
+import com.ledat.funnel.core.MenuEconCatalog.ClusterSwitchEntry;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -180,5 +181,94 @@ class MenuEconCatalogTest {
         CatalogEntry bonus = catalog.lookupByAmount("kamenu", "vip-upgrade", 35L, true);
         assertNotNull(bonus);
         assertTrue(bonus.isEarn());
+    }
+
+    @Test
+    void indexesLobbyClusterSwitchesFromZMenuDeluxeMenusAndFancyNpcs(@TempDir Path tmp) throws Exception {
+        Path zmDir = tmp.resolve("zMenu/inventories");
+        Path dmDir = tmp.resolve("DeluxeMenus/gui_menus");
+        Path npcDir = tmp.resolve("FancyNpcs");
+        Files.createDirectories(zmDir);
+        Files.createDirectories(dmDir);
+        Files.createDirectories(npcDir);
+
+        Files.writeString(zmDir.resolve("choncum.yml"), """
+                name: '&bChọn Cụm Chơi'
+                items:
+                  skyblock_slot:
+                    slot: 11
+                    item:
+                      material: GRASS_BLOCK
+                      name: '&#62D9FF&lSkyBlock &7(120 người)'
+                    actions:
+                      - type: connect
+                        server: skyblock
+                  boxmine_slot:
+                    slot: 13
+                    name: '<yellow>BoxMine [Click]</yellow>'
+                    commands:
+                      - '[player] server boxmine'
+                """, StandardCharsets.UTF_8);
+
+        Files.writeString(dmDir.resolve("servers.yml"), """
+                menu_title: '&6Máy Chủ Đấu Trường'
+                items:
+                  tutien:
+                    slot: 15
+                    display_name: '&dSkyTuTien &8(Online)'
+                    left_click_commands:
+                      - '[connect] skytutien'
+                """, StandardCharsets.UTF_8);
+
+        Files.writeString(npcDir.resolve("npcs.yml"), """
+                npcs:
+                  11111111-1111-1111-1111-111111111111:
+                    name: npc_genpvp
+                    displayName: '<red>GenPvP</red>'
+                    actions:
+                      ANY_CLICK:
+                        '0':
+                          action: send_to_server
+                          value: genpvp
+                  22222222-2222-2222-2222-222222222222:
+                    name: npc_skyrng
+                    displayName: '<gold>SkyRNG</gold>'
+                    actions:
+                      ANY_CLICK:
+                        '0':
+                          action: player_command
+                          value: server skyrng
+                """, StandardCharsets.UTF_8);
+
+        MenuEconCatalog catalog = new MenuEconCatalog();
+        catalog.reloadFromPluginsDir(tmp.toFile());
+
+        assertTrue(catalog.isSelectorMenu("zmenu", "choncum"));
+        assertTrue(catalog.isSelectorMenu("dm", "servers"));
+
+        ClusterSwitchEntry sb = catalog.lookupClusterSwitch("zmenu", "choncum", 11, "SkyBlock (120 người)");
+        assertNotNull(sb);
+        assertEquals("skyblock", sb.resolvedTargetKey());
+        assertEquals("SkyBlock", sb.resolvedLabel());
+
+        ClusterSwitchEntry bm = catalog.lookupClusterSwitch("zmenu", "choncum", 13, "");
+        assertNotNull(bm);
+        assertEquals("boxmine", bm.resolvedTargetKey());
+
+        ClusterSwitchEntry tt = catalog.lookupClusterSwitchByTitle("Máy Chủ Đấu Trường", 15, "");
+        assertNotNull(tt);
+        assertEquals("skytutien", tt.resolvedTargetKey());
+
+        ClusterSwitchEntry npcGen = catalog.lookupNpcSwitch("npc_genpvp");
+        assertNotNull(npcGen);
+        assertEquals("genpvp", npcGen.resolvedTargetKey());
+
+        ClusterSwitchEntry npcRng = catalog.lookupNpcSwitch("SkyRNG");
+        assertNotNull(npcRng);
+        assertEquals("skyrng", npcRng.resolvedTargetKey());
+
+        assertEquals("send_target", MenuEconCatalog.extractServerTargetFromAction("send_to_server", "send-target".replace('-', '_')));
+        assertEquals("boxpvp", MenuEconCatalog.extractServerTargetFromLine("[console] ajqueue send %player% boxpvp"));
+        assertEquals("blockfruit2", MenuEconCatalog.inferClusterSlug("&#55FF55BlockFruit2 &7(Bấm để vào)", "slot_10"));
     }
 }

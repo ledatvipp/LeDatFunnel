@@ -40,7 +40,7 @@ public final class CommandTriggerListener implements Listener {
         if (!shortLabel.isBlank()) {
             var known = Bukkit.getServer().getCommandMap().getKnownCommands();
             boolean knownCmd = known.containsKey(lowerFull) || known.containsKey(shortLabel);
-            tracking.handleCommand(event.getPlayer(), shortLabel, !knownCmd);
+            tracking.handleCommand(event.getPlayer(), shortLabel, !knownCmd, message.substring(1));
         }
     }
 }
