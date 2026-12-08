@@ -22,7 +22,7 @@ class HookRegistryTest {
     void all58HooksHaveUniqueIdsAndConfigToggles() throws Exception {
         HookManager manager = new HookManager(null, null, null);
         List<HookStatus> statuses = manager.statuses();
-        assertEquals(58, statuses.size());
+        assertEquals(59, statuses.size());
 
         YamlConfiguration cfg;
         try (var stream = getClass().getClassLoader().getResourceAsStream("config.yml")) {

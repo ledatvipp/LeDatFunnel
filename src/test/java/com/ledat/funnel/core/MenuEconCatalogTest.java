@@ -140,4 +140,45 @@ class MenuEconCatalogTest {
     void stripsColorTagsCleanly() {
         assertEquals("Mua VIP 2", MenuEconCatalog.stripColors("&#FFAA00<#112233>&lMua &fVIP 2</#112233>"));
     }
+
+    @Test
+    void indexesKaMenuFoldersButtonsAndMatchesByInventoryTitle(@TempDir Path tmp) throws Exception {
+        Path kaDir = tmp.resolve("KAMenu/menus");
+        Files.createDirectories(kaDir);
+
+        Files.writeString(kaDir.resolve("vip-upgrade.yml"), """
+                title: '&#FF9900&lCửa Hàng Nâng Cấp'
+                buttons:
+                  sword_tier1:
+                    slot: '10-12'
+                    title: '<yellow>Nâng Kiếm Ánh Sáng</yellow>'
+                    click-commands:
+                      - 'console: p take %player% 450'
+                  daily_bonus:
+                    slot: 16
+                    name: '&aNhận Quà KAMenu'
+                    on-click:
+                      - '[givepoints] 35'
+                """, StandardCharsets.UTF_8);
+
+        MenuEconCatalog catalog = new MenuEconCatalog();
+        catalog.reloadFromPluginsDir(tmp.toFile());
+
+        assertEquals(2, catalog.entryCount());
+
+        CatalogEntry sword = catalog.lookupClick("kamenu", "vip-upgrade", 11, "Nâng Kiếm Ánh Sáng");
+        assertNotNull(sword);
+        assertEquals(450L, sword.amount());
+        assertFalse(sword.isEarn());
+        assertEquals("kamenu:vip-upgrade_sword_tier1", sword.econKey());
+        assertTrue(sword.formattedLabel().startsWith("[KAMenu]"));
+
+        CatalogEntry byTitle = catalog.lookupByInventoryTitle("Cửa Hàng Nâng Cấp", 11, "", 450L, false);
+        assertNotNull(byTitle);
+        assertEquals(450L, byTitle.amount());
+
+        CatalogEntry bonus = catalog.lookupByAmount("kamenu", "vip-upgrade", 35L, true);
+        assertNotNull(bonus);
+        assertTrue(bonus.isEarn());
+    }
 }

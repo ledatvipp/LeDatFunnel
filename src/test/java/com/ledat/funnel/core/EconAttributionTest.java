@@ -41,6 +41,8 @@ class EconAttributionTest {
                 EconAttribution.classifyStackClass("org.ledat.vyLonGen.personal.PersonalGeneratorManager"));
         assertEquals("practice",
                 EconAttribution.classifyStackClass("org.ledat.plugin.practice.features.match.MatchService"));
+        assertEquals("kamenu",
+                EconAttribution.classifyStackClass("io.github.katacr.kamenu.MenuManager"));
         assertNull(EconAttribution.classifyStackClass("org.bukkit.craftbukkit.CraftServer"));
     }
 
@@ -84,5 +86,10 @@ class EconAttributionTest {
         ResolvedEcon dmSpend = attr.resolve("alice", -75, "TAKE", "deluxemenus", "dm:pet_shop", PAID, now);
         assertEquals(EconFlowKind.SPEND, dmSpend.kind());
         assertEquals("dm:pet_shop", dmSpend.sourceKey());
+
+        ResolvedEcon kaSpend = attr.resolve("alice", -300, "TAKE", "kamenu", "kamenu:vip_upgrade", PAID, now);
+        assertEquals(EconFlowKind.SPEND, kaSpend.kind());
+        assertEquals("kamenu:vip_upgrade", kaSpend.sourceKey());
+        assertEquals("[KAMenu] vip_upgrade", kaSpend.displayName());
     }
 }

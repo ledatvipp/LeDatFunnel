@@ -131,6 +131,7 @@ public final class TrackingService {
         volatile long prevMenuClickMs;
         volatile String lastGenericMenuTitle;
         volatile String lastGenericItemDisplay;
+        volatile int lastGenericMenuSlot = -1;
         volatile long lastGenericClickMs;
 
         boolean movedFromSpawn;
@@ -1378,7 +1379,7 @@ public final class TrackingService {
         }
         session.usedMenuOrCmd = true;
         session.engaged = true;
-        String cleanType = "zmenu".equalsIgnoreCase(provider) ? "zmenu" : "dm";
+        String cleanType = MenuEconCatalog.normalizeMenuType(provider);
         String cleanMenu = sanitizeMenuName(menuName);
         String cleanItem = MenuEconCatalog.stripColors(itemDisplayName);
         long nowMs = System.currentTimeMillis();
@@ -1419,6 +1420,10 @@ public final class TrackingService {
     }
 
     public void recordGenericGuiClick(Player player, String guiTitle, String itemDisplayName) {
+        recordGenericGuiClick(player, guiTitle, -1, itemDisplayName);
+    }
+
+    public void recordGenericGuiClick(Player player, String guiTitle, int rawSlot, String itemDisplayName) {
         if (player == null || isExempt(player)) {
             return;
         }
@@ -1435,7 +1440,24 @@ public final class TrackingService {
         }
         session.lastGenericMenuTitle = cleanTitle;
         session.lastGenericItemDisplay = cleanItem;
+        session.lastGenericMenuSlot = rawSlot;
         session.lastGenericClickMs = System.currentTimeMillis();
+    }
+
+    public CatalogEntry resolveRecentGenericCatalogEntry(UUID uuid, long absAmount, boolean isEarn) {
+        if (uuid == null) {
+            return null;
+        }
+        SessionState session = sessions.get(uuid);
+        if (session == null || (System.currentTimeMillis() - session.lastGenericClickMs) > 6_000L) {
+            return null;
+        }
+        String title = session.lastGenericMenuTitle == null ? "" : session.lastGenericMenuTitle;
+        String item = session.lastGenericItemDisplay == null ? "" : session.lastGenericItemDisplay;
+        if (title.isBlank() && item.isBlank()) {
+            return null;
+        }
+        return menuCatalog.lookupByInventoryTitle(title, session.lastGenericMenuSlot, item, absAmount, isEarn);
     }
 
     public String[] resolveRecentGenericGui(UUID uuid) {

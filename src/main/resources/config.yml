@@ -125,6 +125,7 @@ hooks:
   player-points: true
   zmenu: true
   deluxe-menus: true
+  kamenu: true
   ledat-island-ssb: true
   shopgui-plus: true
   ledat-shop: true

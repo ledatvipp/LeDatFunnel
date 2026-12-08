@@ -35,6 +35,12 @@ public final class EconAttribution {
             new PrefixRule("com.ledata.autotopupbanking.", "topup:banking", "Nạp xu (Banking)"),
             new PrefixRule("fr.maxlego08.menu.", "zmenu", "zMenu"),
             new PrefixRule("com.extendedclip.deluxemenus.", "deluxemenus", "DeluxeMenus"),
+            new PrefixRule("com.kamenu.", "kamenu", "KAMenu"),
+            new PrefixRule("io.github.katacr.", "kamenu", "KAMenu"),
+            new PrefixRule("me.katacr.", "kamenu", "KAMenu"),
+            new PrefixRule("dev.katacr.", "kamenu", "KAMenu"),
+            new PrefixRule("vn.katacr.", "kamenu", "KAMenu"),
+            new PrefixRule("org.ledat.kamenu.", "kamenu", "KAMenu"),
             new PrefixRule("org.ledat.leDatShop.", "shop:ledatshop", "LeDatShop"),
             new PrefixRule("net.brcdev.shopgui.", "shop:shopguiplus", "ShopGUIPlus"),
             new PrefixRule("dev.ledat.store.", "shop:ledatstore", "LeDatStore"),
@@ -94,7 +100,9 @@ public final class EconAttribution {
             Map.entry("console:p_take", 21),
             Map.entry("console:p_set", 22),
             Map.entry("plugin:other_earn", 23),
-            Map.entry("plugin:other_spend", 24)
+            Map.entry("plugin:other_spend", 24),
+            Map.entry("kamenu", 25),
+            Map.entry("gui", 26)
     );
 
     private static final Map<String, String> TAG_LABELS = Map.ofEntries(
@@ -112,6 +120,8 @@ public final class EconAttribution {
             Map.entry("afk", "AFK Rewards"),
             Map.entry("zmenu", "Shop / Menu zMenu"),
             Map.entry("deluxemenus", "Shop / Menu DeluxeMenus"),
+            Map.entry("kamenu", "Shop / Menu KAMenu"),
+            Map.entry("gui", "GUI Custom"),
             Map.entry("shop:ledatshop", "LeDatShop"),
             Map.entry("shop:shopguiplus", "ShopGUIPlus"),
             Map.entry("shop:ledatstore", "LeDatStore"),
@@ -257,10 +267,14 @@ public final class EconAttribution {
             chosenTag = change >= 0 ? "plugin:other_earn" : "plugin:other_spend";
         }
 
-        // Enrich generic zmenu / deluxemenus stack frames with exact menu name if open recently
-        if (("zmenu".equals(chosenTag) || "deluxemenus".equals(chosenTag))
+        // Enrich generic zmenu / deluxemenus / kamenu / gui stack frames with exact menu name if open recently
+        if (("zmenu".equals(chosenTag) || "deluxemenus".equals(chosenTag)
+                || "kamenu".equals(chosenTag) || "gui".equals(chosenTag))
                 && recentContext != null
-                && (recentContext.startsWith("zmenu:") || recentContext.startsWith("dm:"))) {
+                && (recentContext.startsWith("zmenu:")
+                || recentContext.startsWith("dm:")
+                || recentContext.startsWith("kamenu:")
+                || recentContext.startsWith("gui:"))) {
             chosenTag = FeatureRegistry.sanitizeKey(recentContext);
         }
 
@@ -315,6 +329,12 @@ public final class EconAttribution {
         }
         if (clean.startsWith("dm:")) {
             return "[DeluxeMenus] " + clean.substring("dm:".length());
+        }
+        if (clean.startsWith("kamenu:")) {
+            return "[KAMenu] " + clean.substring("kamenu:".length());
+        }
+        if (clean.startsWith("gui:")) {
+            return "[GUI] " + clean.substring("gui:".length());
         }
         if (clean.startsWith("npc:")) {
             return "NPC: " + clean.substring("npc:".length());

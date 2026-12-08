@@ -72,6 +72,8 @@ public final class FeatureRegistry {
             Map.entry("zmenu", "Mở menu zMenu"),
             Map.entry("deluxemenus", "Mở menu DeluxeMenus"),
             Map.entry("dm", "Mở menu DeluxeMenus"),
+            Map.entry("kamenu", "Mở menu KAMenu"),
+            Map.entry("gui", "Mở GUI Custom"),
             Map.entry("shop", "Mua/Bán Shop"),
             Map.entry("mmoupgrade", "Nâng/Ghép trang bị MMOUpgrade"),
             Map.entry("tutien_physique", "Roll Thể Chất (Tu Tiên)"),

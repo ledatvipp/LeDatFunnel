@@ -15,6 +15,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.inventory.BlockInventoryHolder;
@@ -124,7 +126,43 @@ public final class PlayerPointsHook implements PluginHook {
                 false
         );
 
-        // Capture clicks in custom plugin GUIs (ShopGUIPlus, LeDatPickaxe, LeDatShop, etc.)
+        // Capture opens & clicks in custom plugin GUIs (ShopGUIPlus, LeDatPickaxe, LeDatShop, custom menus, etc.)
+        Bukkit.getPluginManager().registerEvent(
+                InventoryOpenEvent.class,
+                new Listener() {
+                },
+                EventPriority.MONITOR,
+                (listener, rawEvent) -> {
+                    if (!(rawEvent instanceof InventoryOpenEvent ev) || !(ev.getPlayer() instanceof Player player)) {
+                        return;
+                    }
+                    var top = ev.getInventory();
+                    if (top == null || !isTrackableCustomGuiType(top.getType())) {
+                        return;
+                    }
+                    InventoryHolder holder = top.getHolder();
+                    if (holder instanceof Player || holder instanceof BlockInventoryHolder) {
+                        return;
+                    }
+                    if (isDedicatedMenuHolder(holder)) {
+                        return;
+                    }
+                    String rawTitle = PlainTextComponentSerializer.plainText().serialize(ev.getView().title());
+                    String cleanTitle = MenuEconCatalog.stripColors(rawTitle);
+                    if (isVanillaContainerTitle(cleanTitle)) {
+                        return;
+                    }
+                    String guiMenuKey = !cleanTitle.isBlank()
+                            ? MenuEconCatalog.buildItemSlug(cleanTitle)
+                            : (holder != null ? holder.getClass().getSimpleName() : "");
+                    if (!guiMenuKey.isBlank() && !"item".equals(guiMenuKey)) {
+                        ctx.runOnPlayerMain(player, p -> ctx.tracking().handleMenuOpen(p, "gui", guiMenuKey));
+                    }
+                },
+                ctx.plugin(),
+                true
+        );
+
         Bukkit.getPluginManager().registerEvent(
                 InventoryClickEvent.class,
                 new Listener() {
@@ -142,24 +180,25 @@ public final class PlayerPointsHook implements PluginHook {
                     if (holder instanceof Player || holder instanceof BlockInventoryHolder) {
                         return;
                     }
-                    if (holder != null) {
-                        String holderName = holder.getClass().getName().toLowerCase(Locale.ROOT);
-                        if (holderName.contains("deluxemenus") || holderName.contains("maxlego08")) {
-                            return;
-                        }
+                    if (isDedicatedMenuHolder(holder)) {
+                        return;
                     }
                     ItemStack clicked = ev.getCurrentItem();
                     if (clicked == null || clicked.getType().isAir()) {
                         return;
                     }
-                    String guiKind = holder != null ? holder.getClass().getSimpleName() : "custom_gui";
+                    String rawTitle = PlainTextComponentSerializer.plainText().serialize(ev.getView().title());
+                    String guiTitle = MenuEconCatalog.stripColors(rawTitle);
+                    if (guiTitle.isBlank() || isVanillaContainerTitle(guiTitle)) {
+                        guiTitle = holder != null ? holder.getClass().getSimpleName() : "custom_gui";
+                    }
                     String itemTitle = "";
                     ItemMeta meta = clicked.getItemMeta();
                     if (meta != null && meta.hasDisplayName() && meta.displayName() != null) {
                         itemTitle = PlainTextComponentSerializer.plainText().serialize(meta.displayName());
                     }
-                    if (!itemTitle.isBlank() || !"custom_gui".equals(guiKind)) {
-                        ctx.tracking().recordGenericGuiClick(player, guiKind, itemTitle);
+                    if (!itemTitle.isBlank() || !"custom_gui".equals(guiTitle)) {
+                        ctx.tracking().recordGenericGuiClick(player, guiTitle, ev.getRawSlot(), itemTitle);
                     }
                 },
                 ctx.plugin(),
@@ -198,11 +237,16 @@ public final class PlayerPointsHook implements PluginHook {
                                 && (stackTag == null
                                 || "deluxemenus".equals(stackTag)
                                 || "zmenu".equals(stackTag)
+                                || "kamenu".equals(stackTag)
+                                || "gui".equals(stackTag)
                                 || stackTag.startsWith("console:")
                                 || stackTag.startsWith("plugin:"));
                         CatalogEntry menuMatch = allowMenuOverride
                                 ? ctx.tracking().resolveRecentMenuEcon(uuid, amount, change >= 0)
                                 : null;
+                        if (menuMatch == null && allowMenuOverride) {
+                            menuMatch = ctx.tracking().resolveRecentGenericCatalogEntry(uuid, amount, change >= 0);
+                        }
                         String finalKey = menuMatch != null ? menuMatch.econKey() : resolved.sourceKey();
                         String finalLabel = menuMatch != null ? menuMatch.formattedLabel() : resolved.displayName();
                         EconFlowKind finalKind = resolved.kind();
@@ -290,6 +334,39 @@ public final class PlayerPointsHook implements PluginHook {
             c = c.substring(colon + 1);
         }
         return c.startsWith("p ") || c.startsWith("pp ") || c.startsWith("points ") || c.startsWith("playerpoints ");
+    }
+
+    private static boolean isDedicatedMenuHolder(InventoryHolder holder) {
+        if (holder == null) {
+            return false;
+        }
+        String holderName = holder.getClass().getName().toLowerCase(Locale.ROOT);
+        return holderName.contains("deluxemenus")
+                || holderName.contains("maxlego08")
+                || holderName.contains("kamenu")
+                || holderName.contains("katacr");
+    }
+
+    private static boolean isTrackableCustomGuiType(InventoryType type) {
+        return type == InventoryType.CHEST
+                || type == InventoryType.HOPPER
+                || type == InventoryType.DISPENSER
+                || type == InventoryType.DROPPER;
+    }
+
+    private static boolean isVanillaContainerTitle(String cleanTitle) {
+        if (cleanTitle == null || cleanTitle.isBlank()) {
+            return true;
+        }
+        String low = cleanTitle.trim().toLowerCase(Locale.ROOT);
+        return "chest".equals(low)
+                || "large chest".equals(low)
+                || "ender chest".equals(low)
+                || "barrel".equals(low)
+                || "hopper".equals(low)
+                || "dispenser".equals(low)
+                || "dropper".equals(low)
+                || "shulker box".equals(low);
     }
 
     private static String detectCallerPluginTag() {

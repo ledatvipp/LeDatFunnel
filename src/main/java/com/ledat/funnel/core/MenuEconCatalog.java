@@ -15,7 +15,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Pure YAML catalog indexing {@code DeluxeMenus} and {@code zMenu} item prices,
+ * Pure YAML catalog indexing {@code DeluxeMenus}, {@code zMenu}, and {@code KAMenu} item prices,
  * PlayerPoints rewards, click requirements, and {@code LuckPerms} group promotions for granular economic attribution.
  */
 public final class MenuEconCatalog {
@@ -59,35 +59,86 @@ public final class MenuEconCatalog {
         }
 
         public String econKey() {
-            String prefix = "zmenu".equals(menuType) ? "zmenu:" : "dm:";
             if (lpGroup != null && !lpGroup.isBlank()) {
                 return FeatureRegistry.sanitizeKey("lp_" + (isEarn ? "gift:" : "rank:") + lpGroup);
             }
+            String prefix = switch (normalizeMenuType(menuType)) {
+                case "zmenu" -> "zmenu:";
+                case "kamenu" -> "kamenu:";
+                case "gui" -> "gui:";
+                default -> "dm:";
+            };
             return FeatureRegistry.sanitizeKey(prefix + buildMenuItemKeySuffix(menuName, itemKey));
         }
 
         public String formattedLabel() {
             String cleanName = (displayName != null && !displayName.isBlank()) ? displayName : itemKey;
+            String normalizedType = normalizeMenuType(menuType);
             if (lpGroup != null && !lpGroup.isBlank()) {
-                return "[Rank LP: " + lpGroup + "] " + cleanName + " (" + menuType + ":" + menuName + ")";
+                return "[Rank LP: " + lpGroup + "] " + cleanName + " (" + normalizedType + ":" + menuName + ")";
             }
-            String tag = "zmenu".equals(menuType) ? "[zMenu] " : "[DeluxeMenus] ";
-            return tag + menuName + " - " + cleanName + " (" + menuType + ":" + menuName + ")";
+            String tag = switch (normalizedType) {
+                case "zmenu" -> "[zMenu] ";
+                case "kamenu" -> "[KAMenu] ";
+                case "gui" -> "[GUI] ";
+                default -> "[DeluxeMenus] ";
+            };
+            return tag + menuName + " - " + cleanName + " (" + normalizedType + ":" + menuName + ")";
         }
     }
 
     private final Map<String, List<CatalogEntry>> byMenu = new ConcurrentHashMap<>();
     private final Map<String, CatalogEntry> byLpGroup = new ConcurrentHashMap<>();
+    private final Map<String, List<String>> menuKeysByTitle = new ConcurrentHashMap<>();
+
+    public static String normalizeMenuType(String menuType) {
+        if (menuType == null || menuType.isBlank()) {
+            return "dm";
+        }
+        String low = menuType.trim().toLowerCase(Locale.ROOT);
+        if ("zmenu".equals(low) || low.contains("zmenu")) {
+            return "zmenu";
+        }
+        if ("kamenu".equals(low) || "ka_menu".equals(low) || low.contains("kamenu")) {
+            return "kamenu";
+        }
+        if ("gui".equals(low) || "custom_gui".equals(low) || "custom".equals(low)) {
+            return "gui";
+        }
+        return "dm";
+    }
 
     public void reloadFromPluginsDir(File pluginsDir) {
         byMenu.clear();
         byLpGroup.clear();
+        menuKeysByTitle.clear();
         if (pluginsDir == null || !pluginsDir.isDirectory()) {
             return;
         }
-        scanFolder(new File(pluginsDir, "DeluxeMenus/gui_menus"), "", "dm");
+        Set<String> scannedDirs = new LinkedHashSet<>();
+        scanFolderOnce(new File(pluginsDir, "DeluxeMenus/gui_menus"), "", "dm", scannedDirs);
         scanDeluxeMenusConfig(new File(pluginsDir, "DeluxeMenus"));
-        scanFolder(new File(pluginsDir, "zMenu/inventories"), "", "zmenu");
+        scanFolderOnce(new File(pluginsDir, "zMenu/inventories"), "", "zmenu", scannedDirs);
+        for (String rel : new String[] {
+                "KAMenu/menus", "KAMenu/inventories", "KAMenu/gui_menus",
+                "KaMenu/menus", "KaMenu/inventories", "KaMenu/gui_menus"
+        }) {
+            scanFolderOnce(new File(pluginsDir, rel), "", "kamenu", scannedDirs);
+        }
+    }
+
+    private void scanFolderOnce(File dir, String relPrefix, String menuType, Set<String> seenCanonicalDirs) {
+        if (dir == null || !dir.isDirectory()) {
+            return;
+        }
+        try {
+            String canonical = dir.getCanonicalPath();
+            if (!seenCanonicalDirs.add(canonical)) {
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        scanFolder(dir, relPrefix, menuType);
     }
 
     private void scanDeluxeMenusConfig(File dmDir) {
@@ -167,22 +218,54 @@ public final class MenuEconCatalog {
     }
 
     private void indexMenuSection(String menuType, String menuName, ConfigurationSection root) {
-        String cleanType = "zmenu".equalsIgnoreCase(menuType) ? "zmenu" : "dm";
+        String cleanType = normalizeMenuType(menuType);
         String cleanMenu = FeatureRegistry.sanitizeKey(menuName);
+        String menuKey = cleanType + ":" + cleanMenu;
         List<CatalogEntry> entries = new ArrayList<>();
 
-        ConfigurationSection items = root.getConfigurationSection("items");
-        if (items != null) {
-            for (String itemKey : items.getKeys(false)) {
-                ConfigurationSection sec = items.getConfigurationSection(itemKey);
-                if (sec == null) {
-                    continue;
+        String[] itemContainerKeys = { "items", "buttons", "contents" };
+        for (String containerKey : itemContainerKeys) {
+            ConfigurationSection items = root.getConfigurationSection(containerKey);
+            if (items != null) {
+                for (String itemKey : items.getKeys(false)) {
+                    ConfigurationSection sec = items.getConfigurationSection(itemKey);
+                    if (sec == null) {
+                        continue;
+                    }
+                    parseItemSection(cleanType, cleanMenu, itemKey, sec, entries);
                 }
-                parseItemSection(cleanType, cleanMenu, itemKey, sec, entries);
             }
         }
         if (!entries.isEmpty()) {
-            byMenu.put(cleanType + ":" + cleanMenu, List.copyOf(entries));
+            byMenu.put(menuKey, List.copyOf(entries));
+            registerMenuTitles(menuKey, root);
+        }
+    }
+
+    private void registerMenuTitles(String menuKey, ConfigurationSection root) {
+        String[] rawCandidates = {
+                root.getString("menu_title"),
+                root.getString("title"),
+                root.getString("name"),
+                root.isConfigurationSection("menu") ? root.getConfigurationSection("menu").getString("title") : null,
+                root.isConfigurationSection("dialog") ? root.getConfigurationSection("dialog").getString("title") : null
+        };
+        for (String raw : rawCandidates) {
+            String stripped = stripColors(raw);
+            if (stripped.isBlank()) {
+                continue;
+            }
+            String titleSlug = buildItemSlug(stripped);
+            if (titleSlug.isBlank() || "item".equals(titleSlug)) {
+                continue;
+            }
+            menuKeysByTitle.compute(titleSlug, (k, prev) -> {
+                List<String> updated = prev == null ? new ArrayList<>() : new ArrayList<>(prev);
+                if (!updated.contains(menuKey)) {
+                    updated.add(menuKey);
+                }
+                return List.copyOf(updated);
+            });
         }
     }
 
@@ -197,12 +280,27 @@ public final class MenuEconCatalog {
         if (rawName == null || rawName.isBlank()) {
             rawName = sec.getString("name");
         }
+        if (rawName == null || rawName.isBlank()) {
+            rawName = sec.getString("title");
+        }
+        if (rawName == null || rawName.isBlank()) {
+            rawName = sec.getString("label");
+        }
         if ((rawName == null || rawName.isBlank()) && sec.isConfigurationSection("item")) {
             ConfigurationSection itemSub = sec.getConfigurationSection("item");
             if (itemSub != null) {
                 rawName = itemSub.getString("name");
                 if (rawName == null || rawName.isBlank()) {
                     rawName = itemSub.getString("display_name");
+                }
+            }
+        }
+        if ((rawName == null || rawName.isBlank()) && sec.isConfigurationSection("display")) {
+            ConfigurationSection displaySub = sec.getConfigurationSection("display");
+            if (displaySub != null) {
+                rawName = displaySub.getString("name");
+                if (rawName == null || rawName.isBlank()) {
+                    rawName = displaySub.getString("title");
                 }
             }
         }
@@ -236,9 +334,13 @@ public final class MenuEconCatalog {
             }
 
             String stripped = trimmed;
-            if (stripped.startsWith("[") && stripped.contains("]")) {
+            while (stripped.startsWith("[") && stripped.contains("]")) {
                 int end = stripped.indexOf(']');
                 stripped = stripped.substring(end + 1).trim();
+            }
+            if (stripped.regionMatches(true, 0, "console:", 0, 8)
+                    || stripped.regionMatches(true, 0, "command:", 0, 8)) {
+                stripped = stripped.substring(8).trim();
             }
             Matcher pm = POINTS_CMD.matcher(stripped);
             if (pm.find()) {
@@ -308,6 +410,12 @@ public final class MenuEconCatalog {
             return;
         }
         String t = token.trim();
+        if (t.contains(",")) {
+            for (String part : t.split(",")) {
+                parseSlotToken(part, out);
+            }
+            return;
+        }
         int dash = t.indexOf('-');
         if (dash > 0 && dash < t.length() - 1) {
             int a = (int) safeParseLong(t.substring(0, dash).trim());
@@ -331,9 +439,10 @@ public final class MenuEconCatalog {
     private static void collectCommands(ConfigurationSection sec, List<String> dest) {
         String[] listKeys = {
                 "left_click_commands", "right_click_commands", "click_commands",
+                "click-commands", "left-click-commands", "right-click-commands",
                 "shift_left_click_commands", "shift_right_click_commands",
                 "middle_click_commands", "drop_commands",
-                "success_commands", "deny_commands", "commands"
+                "success_commands", "deny_commands", "commands", "on_click", "on-click"
         };
         for (String k : listKeys) {
             if (sec.isList(k)) {
@@ -399,7 +508,16 @@ public final class MenuEconCatalog {
             }
         }
 
-        for (String clickKey : new String[] { "left_click", "right_click", "shift_left_click", "shift_right_click", "middle_click" }) {
+        long directPts = Math.max(sec.getLong("points", 0L),
+                Math.max(sec.getLong("point_cost", 0L), sec.getLong("points_cost", 0L)));
+        if (directPts > 0L) {
+            dest.add("[takepoints] " + directPts);
+        }
+
+        for (String clickKey : new String[] {
+                "left_click", "right_click", "shift_left_click", "shift_right_click", "middle_click",
+                "left-click", "right-click", "on_click", "on-click"
+        }) {
             ConfigurationSection clickSec = sec.getConfigurationSection(clickKey);
             if (clickSec != null) {
                 collectCommands(clickSec, dest);
@@ -477,11 +595,15 @@ public final class MenuEconCatalog {
         if (menuName == null || menuName.isBlank()) {
             return null;
         }
-        String key = ("zmenu".equalsIgnoreCase(menuType) ? "zmenu:" : "dm:") + FeatureRegistry.sanitizeKey(menuName);
+        String key = normalizeMenuType(menuType) + ":" + FeatureRegistry.sanitizeKey(menuName);
         List<CatalogEntry> list = byMenu.get(key);
         if (list == null || list.isEmpty()) {
             return null;
         }
+        return matchEntryInList(list, rawSlot, clickedItemDisplay);
+    }
+
+    private CatalogEntry matchEntryInList(List<CatalogEntry> list, int rawSlot, String clickedItemDisplay) {
         String needle = stripColors(clickedItemDisplay).toLowerCase(Locale.ROOT);
         if (!needle.isEmpty()) {
             for (CatalogEntry entry : list) {
@@ -514,6 +636,42 @@ public final class MenuEconCatalog {
         return null;
     }
 
+    public CatalogEntry lookupByInventoryTitle(String inventoryTitle, int rawSlot, String clickedItemDisplay, long amount, boolean isEarn) {
+        if (inventoryTitle == null || inventoryTitle.isBlank()) {
+            return null;
+        }
+        String titleSlug = buildItemSlug(inventoryTitle);
+        if (titleSlug.isBlank() || "item".equals(titleSlug)) {
+            return null;
+        }
+        List<String> keys = menuKeysByTitle.get(titleSlug);
+        if (keys == null || keys.isEmpty()) {
+            return null;
+        }
+        CatalogEntry fallback = null;
+        for (String menuKey : keys) {
+            List<CatalogEntry> list = byMenu.get(menuKey);
+            if (list == null || list.isEmpty()) {
+                continue;
+            }
+            CatalogEntry matched = matchEntryInList(list, rawSlot, clickedItemDisplay);
+            if (matched != null && matched.isEarn() == isEarn && (matched.amount() == 0L || matched.amount() == amount)) {
+                return matched;
+            }
+            if (amount > 0L) {
+                for (CatalogEntry entry : list) {
+                    if (entry.amount() == amount && entry.isEarn() == isEarn) {
+                        return entry;
+                    }
+                }
+            }
+            if (matched != null && matched.isEarn() == isEarn && fallback == null) {
+                fallback = matched;
+            }
+        }
+        return fallback;
+    }
+
     private static boolean matchesPlaceholderTemplate(String templateLower, String liveLower) {
         if (!templateLower.contains("%") && !templateLower.contains("{")) {
             return false;
@@ -538,7 +696,7 @@ public final class MenuEconCatalog {
         if (menuName == null || menuName.isBlank() || amount <= 0L) {
             return null;
         }
-        String key = ("zmenu".equalsIgnoreCase(menuType) ? "zmenu:" : "dm:") + FeatureRegistry.sanitizeKey(menuName);
+        String key = normalizeMenuType(menuType) + ":" + FeatureRegistry.sanitizeKey(menuName);
         List<CatalogEntry> list = byMenu.get(key);
         if (list == null) {
             return null;
@@ -573,7 +731,7 @@ public final class MenuEconCatalog {
             long amount,
             boolean isEarn
     ) {
-        String cleanType = "zmenu".equalsIgnoreCase(menuType) ? "zmenu" : "dm";
+        String cleanType = normalizeMenuType(menuType);
         String cleanMenu = FeatureRegistry.sanitizeKey(menuName);
         String cleanItem = stripColors(itemDisplayName);
         String itemSlug = cleanItem.isBlank() ? "item" : buildItemSlug(cleanItem);
