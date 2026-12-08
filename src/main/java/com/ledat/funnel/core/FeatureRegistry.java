@@ -88,6 +88,7 @@ public final class FeatureRegistry {
             Map.entry("friction:dungeon_abort", "Hủy / thua phó bản"),
             Map.entry("friction:unknown_cmd", "Gõ sai lệnh"),
             Map.entry("friction:kit_fail", "Lỗi nhận Kit"),
+            Map.entry("friction:kit_claim_fail", "Nhận Kit thất bại"),
             Map.entry("friction:trade_abort", "Hủy giao dịch AxTrade"),
             Map.entry("topup_open", "Mở menu Nạp (/topup)"),
             Map.entry("topup_paid", "Nạp thành công (Topup)"),
