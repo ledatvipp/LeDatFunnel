@@ -38,6 +38,16 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class PlayerPointsHook implements PluginHook {
 
     private static final StackWalker STACK_WALKER = StackWalker.getInstance();
+    private static final ClassValue<Boolean> DEDICATED_MENU_HOLDER_CACHE = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            String holderName = type.getName().toLowerCase(Locale.ROOT);
+            return holderName.contains("deluxemenus")
+                    || holderName.contains("maxlego08")
+                    || holderName.contains("kamenu")
+                    || holderName.contains("katacr");
+        }
+    };
 
     private final AtomicLong triggers = new AtomicLong();
     private final EconAttribution attribution = new EconAttribution();
@@ -140,7 +150,7 @@ public final class PlayerPointsHook implements PluginHook {
                     if (top == null || !isTrackableCustomGuiType(top.getType())) {
                         return;
                     }
-                    InventoryHolder holder = top.getHolder();
+                    InventoryHolder holder = top.getHolder(false);
                     if (holder instanceof Player || holder instanceof BlockInventoryHolder) {
                         return;
                     }
@@ -173,10 +183,10 @@ public final class PlayerPointsHook implements PluginHook {
                         return;
                     }
                     var top = ev.getView().getTopInventory();
-                    if (top == null || ev.getClickedInventory() != top) {
+                    if (top == null || ev.getClickedInventory() != top || !isTrackableCustomGuiType(top.getType())) {
                         return;
                     }
-                    InventoryHolder holder = top.getHolder();
+                    InventoryHolder holder = top.getHolder(false);
                     if (holder instanceof Player || holder instanceof BlockInventoryHolder) {
                         return;
                     }
@@ -193,9 +203,11 @@ public final class PlayerPointsHook implements PluginHook {
                         guiTitle = holder != null ? holder.getClass().getSimpleName() : "custom_gui";
                     }
                     String itemTitle = "";
-                    ItemMeta meta = clicked.getItemMeta();
-                    if (meta != null && meta.hasDisplayName() && meta.displayName() != null) {
-                        itemTitle = PlainTextComponentSerializer.plainText().serialize(meta.displayName());
+                    if (clicked.hasItemMeta()) {
+                        ItemMeta meta = clicked.getItemMeta();
+                        if (meta != null && meta.hasDisplayName() && meta.displayName() != null) {
+                            itemTitle = PlainTextComponentSerializer.plainText().serialize(meta.displayName());
+                        }
                     }
                     if (!itemTitle.isBlank() || !"custom_gui".equals(guiTitle)) {
                         ctx.tracking().recordGenericGuiClick(player, guiTitle, ev.getRawSlot(), itemTitle);
@@ -322,29 +334,33 @@ public final class PlayerPointsHook implements PluginHook {
     }
 
     private static boolean looksLikePointsCommand(String cmd) {
-        if (cmd == null || cmd.isBlank()) {
+        if (cmd == null) {
             return false;
         }
-        String c = cmd.trim().toLowerCase(Locale.ROOT);
-        if (c.startsWith("/")) {
-            c = c.substring(1);
+        int len = cmd.length();
+        int idx = 0;
+        while (idx < len && Character.isWhitespace(cmd.charAt(idx))) {
+            idx++;
         }
-        int colon = c.indexOf(':');
-        if (colon > 0 && colon < 20 && c.startsWith("playerpoints:")) {
-            c = c.substring(colon + 1);
+        if (idx < len && cmd.charAt(idx) == '/') {
+            idx++;
+        }
+        if (idx >= len) {
+            return false;
+        }
+        char first = cmd.charAt(idx);
+        if (first != 'p' && first != 'P') {
+            return false;
+        }
+        String c = cmd.substring(idx).toLowerCase(Locale.ROOT);
+        if (c.startsWith("playerpoints:")) {
+            c = c.substring("playerpoints:".length());
         }
         return c.startsWith("p ") || c.startsWith("pp ") || c.startsWith("points ") || c.startsWith("playerpoints ");
     }
 
     private static boolean isDedicatedMenuHolder(InventoryHolder holder) {
-        if (holder == null) {
-            return false;
-        }
-        String holderName = holder.getClass().getName().toLowerCase(Locale.ROOT);
-        return holderName.contains("deluxemenus")
-                || holderName.contains("maxlego08")
-                || holderName.contains("kamenu")
-                || holderName.contains("katacr");
+        return holder != null && DEDICATED_MENU_HOLDER_CACHE.get(holder.getClass());
     }
 
     private static boolean isTrackableCustomGuiType(InventoryType type) {

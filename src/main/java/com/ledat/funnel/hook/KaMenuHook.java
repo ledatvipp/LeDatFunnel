@@ -26,6 +26,14 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class KaMenuHook implements PluginHook {
 
+    private static final ClassValue<Boolean> KA_MENU_HOLDER_CACHE = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            String cls = type.getName().toLowerCase(Locale.ROOT);
+            return cls.contains("kamenu") || cls.contains("katacr");
+        }
+    };
+
     private final AtomicLong triggers = new AtomicLong();
     private final Map<Class<?>, Method> menuNameAccessors = new ConcurrentHashMap<>();
 
@@ -58,7 +66,7 @@ public final class KaMenuHook implements PluginHook {
                     if (!(rawEvent instanceof InventoryOpenEvent ev) || !(ev.getPlayer() instanceof Player player)) {
                         return;
                     }
-                    InventoryHolder holder = ev.getInventory().getHolder();
+                    InventoryHolder holder = ev.getInventory().getHolder(false);
                     if (!isKaMenuHolder(holder)) {
                         return;
                     }
@@ -89,7 +97,7 @@ public final class KaMenuHook implements PluginHook {
                     if (top == null || ev.getClickedInventory() != top) {
                         return;
                     }
-                    InventoryHolder holder = top.getHolder();
+                    InventoryHolder holder = top.getHolder(false);
                     if (!isKaMenuHolder(holder)) {
                         return;
                     }
@@ -110,11 +118,7 @@ public final class KaMenuHook implements PluginHook {
     }
 
     private static boolean isKaMenuHolder(InventoryHolder holder) {
-        if (holder == null) {
-            return false;
-        }
-        String cls = holder.getClass().getName().toLowerCase(Locale.ROOT);
-        return cls.contains("kamenu") || cls.contains("katacr");
+        return holder != null && KA_MENU_HOLDER_CACHE.get(holder.getClass());
     }
 
     private String extractMenuName(InventoryHolder holder, String title) {
@@ -152,7 +156,7 @@ public final class KaMenuHook implements PluginHook {
     }
 
     private static String extractItemDisplayName(ItemStack item) {
-        if (item == null || item.getType().isAir()) {
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) {
             return "";
         }
         ItemMeta meta = item.getItemMeta();

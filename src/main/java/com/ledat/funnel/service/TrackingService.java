@@ -221,6 +221,8 @@ public final class TrackingService {
     private final AtomicBoolean corruptionWarned = new AtomicBoolean(false);
     private volatile CompiledConfig config;
     private volatile EnumMap<TriggerType, List<IndexedStep>> triggerIndex = new EnumMap<>(TriggerType.class);
+    private volatile boolean hasBlockBreakTriggers;
+    private volatile boolean hasMobKillTriggers;
     private volatile HookManager hookManager;
     private volatile FoliaBridge foliaBridge = FoliaBridge.noop();
     private volatile Predicate<UUID> fakePlayerPredicate;
@@ -339,6 +341,8 @@ public final class TrackingService {
         }
         next.replaceAll((k, v) -> List.copyOf(v));
         this.triggerIndex = next;
+        this.hasBlockBreakTriggers = next.containsKey(TriggerType.BLOCK_BREAK);
+        this.hasMobKillTriggers = next.containsKey(TriggerType.MOB_KILL);
     }
 
     public boolean isExempt(Player player) {
@@ -811,16 +815,19 @@ public final class TrackingService {
         if (session == null) {
             return;
         }
-        session.engaged = true;
-        triggerByType(player, TriggerType.BLOCK_BREAK, null, null, 0);
+        if (!session.engaged) {
+            session.engaged = true;
+        }
+        if (hasBlockBreakTriggers) {
+            triggerByType(player, TriggerType.BLOCK_BREAK, null, null, 0);
+        }
     }
 
     public void handleCombatEngage(Player player) {
         SessionState session = sessions.get(player.getUniqueId());
-        if (session == null) {
-            return;
+        if (session != null && !session.engaged) {
+            session.engaged = true;
         }
-        session.engaged = true;
     }
 
     public void handleMobKill(Player player) {
@@ -828,8 +835,12 @@ public final class TrackingService {
         if (session == null) {
             return;
         }
-        session.engaged = true;
-        triggerByType(player, TriggerType.MOB_KILL, null, null, 0);
+        if (!session.engaged) {
+            session.engaged = true;
+        }
+        if (hasMobKillTriggers) {
+            triggerByType(player, TriggerType.MOB_KILL, null, null, 0);
+        }
     }
 
     public void handlePlayerKill(Player killer, Location victimLocation) {
@@ -882,7 +893,7 @@ public final class TrackingService {
 
     public void handleInventoryOpen(Player player) {
         SessionState session = sessions.get(player.getUniqueId());
-        if (session != null) {
+        if (session != null && !session.usedMenuOrCmd) {
             session.usedMenuOrCmd = true;
         }
     }

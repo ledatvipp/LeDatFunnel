@@ -58,7 +58,7 @@ public final class DeluxeMenusHook implements PluginHook {
                     if (!(ev.getPlayer() instanceof Player player)) {
                         return;
                     }
-                    Object holder = ev.getInventory().getHolder();
+                    Object holder = ev.getInventory().getHolder(false);
                     if (!holderClass.isInstance(holder)) {
                         return;
                     }
@@ -89,7 +89,7 @@ public final class DeluxeMenusHook implements PluginHook {
                     if (!(ev.getWhoClicked() instanceof Player player)) {
                         return;
                     }
-                    Object topHolder = ev.getView().getTopInventory().getHolder();
+                    Object topHolder = ev.getView().getTopInventory().getHolder(false);
                     if (!holderClass.isInstance(topHolder)) {
                         return;
                     }
@@ -116,7 +116,7 @@ public final class DeluxeMenusHook implements PluginHook {
     }
 
     private static String extractItemDisplayName(ItemStack item) {
-        if (item == null || item.getType().isAir()) {
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) {
             return "";
         }
         ItemMeta meta = item.getItemMeta();

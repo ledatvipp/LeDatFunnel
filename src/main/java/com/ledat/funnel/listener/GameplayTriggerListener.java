@@ -64,7 +64,7 @@ public final class GameplayTriggerListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onInventoryOpen(InventoryOpenEvent event) {
         if (event.getPlayer() instanceof Player player
-                && event.getInventory().getHolder() != player) {
+                && event.getInventory().getHolder(false) != player) {
             tracking.handleInventoryOpen(player);
         }
     }

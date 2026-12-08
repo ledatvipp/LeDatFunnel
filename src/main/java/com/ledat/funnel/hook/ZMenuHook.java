@@ -26,6 +26,13 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class ZMenuHook implements PluginHook {
 
+    private static final ClassValue<Boolean> ZMENU_HOLDER_CACHE = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return type.getName().toLowerCase(Locale.ROOT).contains("maxlego08");
+        }
+    };
+
     private record OpenMenuState(String fileName, int inventoryHash) {
     }
 
@@ -91,8 +98,8 @@ public final class ZMenuHook implements PluginHook {
                         if (!(rawEvent instanceof InventoryOpenEvent ev) || !(ev.getPlayer() instanceof Player player)) {
                             return;
                         }
-                        InventoryHolder holder = ev.getInventory().getHolder();
-                        if (holder == null || !holder.getClass().getName().toLowerCase(Locale.ROOT).contains("maxlego08")) {
+                        InventoryHolder holder = ev.getInventory().getHolder(false);
+                        if (holder == null || !ZMENU_HOLDER_CACHE.get(holder.getClass())) {
                             return;
                         }
                         String resolvedName = resolveMenuNameFromHolder(holder, engineClass, engineGetMenuInv, getFileName);
@@ -121,7 +128,7 @@ public final class ZMenuHook implements PluginHook {
                         if (top == null || ev.getClickedInventory() != top) {
                             return;
                         }
-                        InventoryHolder topHolder = top.getHolder();
+                        InventoryHolder topHolder = top.getHolder(false);
                         String menuName = resolveMenuNameFromHolder(topHolder, engineClass, engineGetMenuInv, getFileName);
                         if (menuName == null || menuName.isBlank()) {
                             OpenMenuState state = openMenus.get(player.getUniqueId());
@@ -196,7 +203,7 @@ public final class ZMenuHook implements PluginHook {
     }
 
     private static String extractItemDisplayName(ItemStack item) {
-        if (item == null || item.getType().isAir()) {
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) {
             return "";
         }
         ItemMeta meta = item.getItemMeta();
