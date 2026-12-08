@@ -82,7 +82,8 @@ class FeatureRegistryTest {
                 "bm_boss_soul", "bm_miner", "rozen_vault", "koth_win",
                 "turtle_pet", "turtle_pet_evolve", "turtle_gamble", "turtle_lands",
                 "turtle_garden", "turtle_premium_shop", "turtle_heritage",
-                "turtle_booster", "turtle_event"
+                "turtle_booster", "turtle_event",
+                "core_loop:completed_5m", "friction:onboard_spawn_idle", "friction:onboard_step_stalled"
         );
         for (String key : keys) {
             String clean = FeatureRegistry.sanitizeKey(key);
@@ -94,5 +95,6 @@ class FeatureRegistryTest {
         }
         assertTrue(FeatureRegistry.defaultDisplayName("friction:world_bounce:superiorworld").contains("superiorworld"));
         assertTrue(FeatureRegistry.defaultDisplayName("friction:death_loop:pve:dungeon").contains("PvE"));
+        assertTrue(FeatureRegistry.defaultDisplayName("friction:onboard_stall:onboarding_b3").contains("onboarding_b3"));
     }
 }

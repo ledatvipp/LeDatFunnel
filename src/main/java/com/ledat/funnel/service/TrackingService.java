@@ -68,6 +68,8 @@ public final class TrackingService {
 
     public static final long FIVE_MINUTES_SECONDS = 300L;
     public static final long FIFTEEN_MINUTES_SECONDS = 900L;
+    public static final long SPAWN_IDLE_THRESHOLD_SECONDS = 30L;
+    public static final long ONBOARD_STEP_STALL_SECONDS = 45L;
     private static final long PDC_ROUTINE_FLUSH_SECONDS = 60L;
 
     public record PdcInspectSnapshot(
@@ -137,6 +139,10 @@ public final class TrackingService {
         boolean earlyDeath;
         volatile boolean m5Committed;
         boolean resourcePackFailed;
+        boolean coreLoop5mRecorded;
+        boolean spawnIdleRecorded;
+        boolean currentStepStallRecorded;
+        long lastStepProgressEpochSec;
         long lastDeathEpochSec;
         boolean lastDeathByPvp;
         int recentDeathCount;
@@ -1040,13 +1046,20 @@ public final class TrackingService {
         }
 
         if (def.mode() == FunnelMode.ONBOARDING) {
-            if (tr.updated().completed() && isTutorialFunnelKey(def.key())) {
-                session.tutorialCompletedEpochSec = now;
-                session.profileFlags |= PlayerPdcCodec.BIT_TUTORIAL_DONE;
-                recordFeature(player, "tutorial:complete_real", FeatureKind.ADOPTION,
-                        FeatureRegistry.defaultDisplayName("tutorial:complete_real"));
-                String tutShort = FeatureRegistry.sanitizeKey("tut_real:" + def.key());
-                recordFeature(player, tutShort, FeatureKind.ADOPTION, "Hoàn thành thật: " + def.name());
+            if (tr.updated().completed()) {
+                session.lastStepProgressEpochSec = 0L;
+                session.currentStepStallRecorded = false;
+                if (isTutorialFunnelKey(def.key())) {
+                    session.tutorialCompletedEpochSec = now;
+                    session.profileFlags |= PlayerPdcCodec.BIT_TUTORIAL_DONE;
+                    recordFeature(player, "tutorial:complete_real", FeatureKind.ADOPTION,
+                            FeatureRegistry.defaultDisplayName("tutorial:complete_real"));
+                    String tutShort = FeatureRegistry.sanitizeKey("tut_real:" + def.key());
+                    recordFeature(player, tutShort, FeatureKind.ADOPTION, "Hoàn thành thật: " + def.name());
+                }
+            } else {
+                session.lastStepProgressEpochSec = now;
+                session.currentStepStallRecorded = false;
             }
             session.pdcDirty = true;
             flushPdc(player, session, true, now);
@@ -1234,6 +1247,7 @@ public final class TrackingService {
         if (!fullSample) {
             return;
         }
+        evaluateRobloxOnboardingSignals(player, session, now);
         HookManager hm = this.hookManager;
         if (hm != null) {
             hm.pollPlayer(player);
@@ -2129,6 +2143,45 @@ public final class TrackingService {
         String low = worldName.toLowerCase(Locale.ROOT);
         return low.equals("spawn") || low.equals("lobby") || low.equals("hub")
                 || low.equals("world") || low.startsWith("spawn_") || low.startsWith("lobby");
+    }
+
+    private void evaluateRobloxOnboardingSignals(Player player, SessionState session, long now) {
+        long sinceJoinSec = Math.max(0L, now - session.joinEpochSec);
+        if (session.newPlayer && sinceJoinSec <= FIVE_MINUTES_SECONDS) {
+            if (!session.coreLoop5mRecorded && session.movedFromSpawn && session.engaged && session.usedMenuOrCmd) {
+                session.coreLoop5mRecorded = true;
+                recordFeature(player, "core_loop:completed_5m", FeatureKind.ADOPTION,
+                        FeatureRegistry.defaultDisplayName("core_loop:completed_5m"));
+            }
+            if (!session.spawnIdleRecorded
+                    && sinceJoinSec >= SPAWN_IDLE_THRESHOLD_SECONDS
+                    && !session.movedFromSpawn
+                    && !session.engaged
+                    && !session.usedMenuOrCmd) {
+                session.spawnIdleRecorded = true;
+                recordFeature(player, "friction:onboard_spawn_idle", FeatureKind.FRICTION,
+                        FeatureRegistry.defaultDisplayName("friction:onboard_spawn_idle"));
+                setPlayerContext(player, "spawn_idle_30s");
+            }
+        }
+        if (session.activeFunnelFullName != null
+                && session.activeStep > 0
+                && !session.currentStepStallRecorded
+                && session.lastStepProgressEpochSec > 0L) {
+            long stuckSec = now - session.lastStepProgressEpochSec;
+            if (stuckSec >= ONBOARD_STEP_STALL_SECONDS && stuckSec <= FIVE_MINUTES_SECONDS) {
+                session.currentStepStallRecorded = true;
+                recordFeature(player, "friction:onboard_step_stalled", FeatureKind.FRICTION,
+                        FeatureRegistry.defaultDisplayName("friction:onboard_step_stalled"));
+                String full = session.activeFunnelFullName;
+                int colon = full.indexOf(':');
+                String shortKey = colon >= 0 && colon + 1 < full.length() ? full.substring(colon + 1) : full;
+                String detailKey = FeatureRegistry.sanitizeKey("friction:onboard_stall:" + shortKey + "_b" + session.activeStep);
+                recordFeature(player, detailKey, FeatureKind.FRICTION,
+                        "Kẹt >45s ở Bước " + session.activeStep + " (" + shortKey + ")");
+                setPlayerContext(player, "stalled_" + shortKey + "_b" + session.activeStep);
+            }
+        }
     }
 
     private void refreshActiveUnfinishedFunnel(SessionState session, CompiledConfig cfg) {

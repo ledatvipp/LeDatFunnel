@@ -162,6 +162,9 @@ public final class FeatureRegistry {
             Map.entry("friction:death_loop", "Chết liên tiếp nhiều lần trong 5 phút"),
             Map.entry("friction:quit_on_death_screen", "Thoát ngay tại màn hình chết"),
             Map.entry("friction:world_bounce", "Vào world phụ rồi thoát/rời ngay (<30s)"),
+            Map.entry("core_loop:completed_5m", "Hoàn thành 1 vòng lặp chơi (5 phút đầu)"),
+            Map.entry("friction:onboard_spawn_idle", "Đứng yên tại Spawn >30s (Thiếu chỉ dẫn trực quan)"),
+            Map.entry("friction:onboard_step_stalled", "Đứng kẹt >45s ở bước hướng dẫn"),
             Map.entry("client:bedrock", "Client: Bedrock (Geyser)"),
             Map.entry("client:lunar", "Client: Lunar Client"),
             Map.entry("client:badlion", "Client: Badlion Client"),
@@ -276,6 +279,9 @@ public final class FeatureRegistry {
         }
         if (clean.startsWith("friction:world_bounce:")) {
             return "Vào world " + clean.substring("friction:world_bounce:".length()) + " rồi rời ngay (<30s)";
+        }
+        if (clean.startsWith("friction:onboard_stall:")) {
+            return "Kẹt >45s ở bước hướng dẫn (" + clean.substring("friction:onboard_stall:".length()) + ")";
         }
         if (clean.startsWith("friction:death_loop:")) {
             String rest = clean.substring("friction:death_loop:".length());
