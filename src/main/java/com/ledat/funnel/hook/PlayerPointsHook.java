@@ -9,6 +9,7 @@ import com.ledat.funnel.core.PlayerPdcCodec;
 import com.ledat.funnel.model.EconFlowKind;
 import com.ledat.funnel.model.FeatureKind;
 import com.ledat.funnel.model.HookStatus;
+import com.ledat.funnel.service.TrackingService;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -51,6 +52,7 @@ public final class PlayerPointsHook implements PluginHook {
 
     private final AtomicLong triggers = new AtomicLong();
     private final EconAttribution attribution = new EconAttribution();
+    private volatile TrackingService registeredTracking;
 
     @Override
     public String id() {
@@ -76,6 +78,31 @@ public final class PlayerPointsHook implements PluginHook {
         MethodHandle getPlayerId = DynamicEventBridge.findAnyVirtual(changeClass, "getPlayerId", UUID.class);
         MethodHandle getChange = DynamicEventBridge.findAnyVirtual(changeClass, "getChange", int.class);
         MethodHandle getTxType = DynamicEventBridge.findVirtual(changeClass, "getTransactionType", txTypeClass);
+
+        // Register O(1) RAM PlayerPoints balance lookup for Rank purchase affordability diagnosis
+        try {
+            Class<?> ppMain = DynamicEventBridge.loadClass(cl, "org.black_ixx.playerpoints.PlayerPoints");
+            Class<?> ppApi = DynamicEventBridge.loadClass(cl, "org.black_ixx.playerpoints.PlayerPointsAPI");
+            MethodHandle getApi = DynamicEventBridge.findStatic(ppMain, "getInstance", ppMain);
+            MethodHandle getApiObj = DynamicEventBridge.findVirtual(ppMain, "getAPI", ppApi);
+            MethodHandle look = DynamicEventBridge.findVirtual(ppApi, "look", int.class, UUID.class);
+            if (getApi != null && getApiObj != null && look != null) {
+                Object pluginObj = getApi.invoke();
+                Object apiObj = pluginObj != null ? getApiObj.invoke(pluginObj) : null;
+                if (apiObj != null) {
+                    registeredTracking = ctx.tracking();
+                    ctx.tracking().registerPointsBalanceSupplier(uuid -> {
+                        if (uuid == null) return -1L;
+                        try {
+                            return (long) ((int) look.invoke(apiObj, uuid));
+                        } catch (Throwable ignored) {
+                            return -1L;
+                        }
+                    });
+                }
+            }
+        } catch (Throwable ignored) {
+        }
 
         if (getPlayerId == null || getChange == null) {
             return new HookStatus(id(), pluginName(), HookStatus.State.FAILED, "PlayerPointsChangeEvent mismatch", 0L);
@@ -326,6 +353,15 @@ public final class PlayerPointsHook implements PluginHook {
         return ok
                 ? new HookStatus(id(), pluginName(), HookStatus.State.ACTIVE, "PlayerPointsChangeEvent + console hints", 0L)
                 : new HookStatus(id(), pluginName(), HookStatus.State.FAILED, "register failed", 0L);
+    }
+
+    @Override
+    public void uninstall() {
+        TrackingService ts = this.registeredTracking;
+        this.registeredTracking = null;
+        if (ts != null) {
+            ts.registerPointsBalanceSupplier(null);
+        }
     }
 
     @Override

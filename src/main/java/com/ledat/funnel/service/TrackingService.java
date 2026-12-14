@@ -19,6 +19,7 @@ import com.ledat.funnel.core.PlayerPdcCodec.PdcState;
 import com.ledat.funnel.core.PlayerSnapshotCodec;
 import com.ledat.funnel.core.PlayerSnapshotCodec.RecentQuit;
 import com.ledat.funnel.core.QuitClassifier;
+import com.ledat.funnel.core.RankAnalyticsClassifier;
 import com.ledat.funnel.core.RetentionMath;
 import com.ledat.funnel.hook.AuthMeLobbyHook;
 import com.ledat.funnel.hook.HookManager;
@@ -175,6 +176,10 @@ public final class TrackingService {
         final Set<String> recordedEquipmentThisSession = new HashSet<>();
         long lastEquipmentScanEpochSec;
         boolean playerPdcScanned;
+        boolean openedRankMenuThisSession;
+        boolean clickedRankItemThisSession;
+        boolean boughtRankThisSession;
+        boolean insufficientXuRankThisSession;
         boolean pdcDirty;
 
         SessionState(UUID playerId, String playerNameLower, long joinEpochSec, String joinWorldName, double joinX, double joinZ,
@@ -231,6 +236,7 @@ public final class TrackingService {
     private volatile FoliaBridge foliaBridge = FoliaBridge.noop();
     private volatile Predicate<UUID> fakePlayerPredicate;
     private volatile Predicate<Player> bedrockPredicate;
+    private volatile java.util.function.Function<UUID, Long> pointsBalanceSupplier;
 
     public TrackingService(Plugin plugin, CompiledConfig initialConfig, Counters counters) {
         this.plugin = plugin;
@@ -283,6 +289,10 @@ public final class TrackingService {
 
     public void setBedrockPredicate(Predicate<Player> bedrockPredicate) {
         this.bedrockPredicate = bedrockPredicate;
+    }
+
+    public void registerPointsBalanceSupplier(java.util.function.Function<UUID, Long> supplier) {
+        this.pointsBalanceSupplier = supplier;
     }
 
     public void registerCommandObserver(BiConsumer<Player, String> observer) {
@@ -628,6 +638,14 @@ public final class TrackingService {
                 && (sessionSecs <= 900L || reasonCode != QuitReasonCode.NORMAL)) {
             String key = "friction:quit_after:" + session.lastContextTag;
             recordFeature(player, key, FeatureKind.FRICTION, FeatureRegistry.defaultDisplayName(key));
+        }
+        if (session.openedRankMenuThisSession && !session.boughtRankThisSession) {
+            recordFeature(player, "friction:rank_browse_no_buy", FeatureKind.FRICTION,
+                    "Mở xem Menu Rank nhưng không mua", true);
+            if (session.clickedRankItemThisSession && !session.insufficientXuRankThisSession) {
+                recordFeature(player, "friction:rank_click_no_buy", FeatureKind.FRICTION,
+                        "Bấm chọn gói Rank nhưng bỏ không mua", true);
+            }
         }
 
         session = sessions.remove(player.getUniqueId());
@@ -1560,6 +1578,9 @@ public final class TrackingService {
         CatalogEntry match = menuCatalog.lookupClick(cleanType, cleanMenu, rawSlot, cleanItem);
         if (match != null) {
             setPlayerContext(player, match.econKey());
+            if (match.lpGroup() != null && !match.lpGroup().isBlank()) {
+                recordRankItemClick(player, match);
+            }
         } else if (!cleanMenu.isBlank() && !cleanItem.isBlank()) {
             setPlayerContext(player, cleanType + ":" + MenuEconCatalog.buildMenuItemKeySuffix(cleanMenu, cleanItem));
         } else if (!cleanMenu.isBlank()) {
@@ -1850,6 +1871,9 @@ public final class TrackingService {
         if (config.trackPerMenuFeature() && !cleanMenu.isBlank()) {
             recordFeature(player, combinedTag, FeatureKind.ADOPTION, cleanProvider + ": " + cleanMenu);
         }
+        if (menuCatalog.isRankMenu(cleanProvider, cleanMenu) || RankAnalyticsClassifier.isRankMenuName(cleanMenu)) {
+            recordRankMenuBrowse(player, combinedTag);
+        }
         if (isTrackedFunnel(AuthMeLobbyHook.FUNNEL_KEY)
                 && (menuCatalog.isSelectorMenu(MenuEconCatalog.normalizeMenuType(provider), cleanMenu)
                 || MenuEconCatalog.isLikelySelectorName(cleanMenu))) {
@@ -1858,6 +1882,54 @@ public final class TrackingService {
         if (!cleanMenu.isBlank()) {
             triggerByType(player, TriggerType.MENU_OPEN, null, cleanMenu, 0);
             triggerByType(player, TriggerType.MENU_OPEN, null, combinedTag, 0);
+        }
+    }
+
+    public void recordRankMenuBrowse(Player player, String sourceName) {
+        if (player == null || isExempt(player)) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        session.openedRankMenuThisSession = true;
+        session.usedMenuOrCmd = true;
+        session.engaged = true;
+        recordFeature(player, "rank_menu:open", FeatureKind.ADOPTION, "Mở xem Menu Rank / VIP");
+    }
+
+    public void recordRankItemClick(Player player, CatalogEntry entry) {
+        if (player == null || entry == null || isExempt(player)) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        session.openedRankMenuThisSession = true;
+        session.clickedRankItemThisSession = true;
+        recordFeature(player, "rank_menu:click", FeatureKind.ADOPTION, "Bấm xem / chọn gói Rank");
+        if (!entry.isEarn() && entry.amount() > 0L) {
+            java.util.function.Function<UUID, Long> supplier = this.pointsBalanceSupplier;
+            if (supplier != null) {
+                Long bal = supplier.apply(player.getUniqueId());
+                if (bal != null && bal >= 0L && bal < entry.amount()) {
+                    session.insufficientXuRankThisSession = true;
+                    recordFeature(player, "friction:rank_insufficient_xu", FeatureKind.FRICTION,
+                            "Bấm mua Rank nhưng thiếu Xu");
+                }
+            }
+        }
+    }
+
+    public void markRankPurchased(Player player, String group) {
+        if (player == null) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session != null) {
+            session.boughtRankThisSession = true;
         }
     }
 

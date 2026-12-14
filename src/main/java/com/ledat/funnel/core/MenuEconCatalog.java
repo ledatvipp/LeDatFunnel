@@ -134,6 +134,7 @@ public final class MenuEconCatalog {
     private final Map<String, List<ClusterSwitchEntry>> switchByMenu = new ConcurrentHashMap<>();
     private final Map<String, ClusterSwitchEntry> npcSwitchByName = new ConcurrentHashMap<>();
     private final Set<String> selectorMenus = ConcurrentHashMap.newKeySet();
+    private final Set<String> rankMenus = ConcurrentHashMap.newKeySet();
     private final Map<String, List<String>> switchMenuKeysByTitle = new ConcurrentHashMap<>();
 
     public static String normalizeMenuType(String menuType) {
@@ -160,6 +161,7 @@ public final class MenuEconCatalog {
         switchByMenu.clear();
         npcSwitchByName.clear();
         selectorMenus.clear();
+        rankMenus.clear();
         switchMenuKeysByTitle.clear();
         if (pluginsDir == null || !pluginsDir.isDirectory()) {
             return;
@@ -524,8 +526,13 @@ public final class MenuEconCatalog {
                     slots
             );
             out.add(entry);
-            if (lpGroup != null && !lpGroup.isBlank() && amt > 0L) {
-                byLpGroup.putIfAbsent(lpGroup, entry);
+            if (lpGroup != null && !lpGroup.isBlank()) {
+                String cleanMenuKey = FeatureRegistry.sanitizeKey(menuName);
+                rankMenus.add(normalizeMenuType(menuType) + ":" + cleanMenuKey);
+                rankMenus.add(cleanMenuKey);
+                if (amt > 0L) {
+                    byLpGroup.putIfAbsent(lpGroup, entry);
+                }
             }
         }
         if (spendTargetServer != null && !spendTargetServer.isBlank()) {
@@ -979,6 +986,15 @@ public final class MenuEconCatalog {
             return null;
         }
         return byLpGroup.get(groupName.trim().toLowerCase(Locale.ROOT));
+    }
+
+    public boolean isRankMenu(String menuType, String menuName) {
+        if (menuName == null || menuName.isBlank()) {
+            return false;
+        }
+        String cleanMenu = FeatureRegistry.sanitizeKey(menuName);
+        String key = normalizeMenuType(menuType) + ":" + cleanMenu;
+        return rankMenus.contains(key) || rankMenus.contains(cleanMenu) || RankAnalyticsClassifier.isRankMenuName(cleanMenu);
     }
 
     public int entryCount() {

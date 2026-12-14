@@ -237,7 +237,12 @@ public final class FeatureRegistry {
             Map.entry("equip:mod:recombobulated", "Trang bị đã Recombobulate"),
             Map.entry("equip:mod:runed", "Trang bị đã gắn Rune"),
             Map.entry("equip:mod:upgraded", "Trang bị đã cường hóa"),
-            Map.entry("equip:tool:ledat_pickaxe", "Cúp LeDatPickaxe")
+            Map.entry("equip:tool:ledat_pickaxe", "Cúp LeDatPickaxe"),
+            Map.entry("rank_menu:open", "Mở xem Menu Rank / VIP"),
+            Map.entry("rank_menu:click", "Bấm xem / chọn gói Rank"),
+            Map.entry("friction:rank_browse_no_buy", "Mở xem Menu Rank nhưng không mua"),
+            Map.entry("friction:rank_click_no_buy", "Bấm chọn gói Rank nhưng bỏ không mua"),
+            Map.entry("friction:rank_insufficient_xu", "Bấm mua Rank nhưng thiếu Xu")
     );
 
     private FeatureRegistry() {
