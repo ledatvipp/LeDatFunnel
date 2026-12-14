@@ -126,7 +126,13 @@ class FunnelConfigTest {
         assertEquals(HeatmapScopeMode.SPAWN_AND_WARPS, result.config().heatmapScopeMode());
         assertEquals(192, result.config().heatmapSpawnRadiusBlocks());
         assertEquals(96, result.config().heatmapWarpRadiusBlocks());
-        assertEquals(600, result.config().maxCellsPerWorldPerDay());
+        assertEquals(250, result.config().maxCellsPerWorldPerDay());
+        assertTrue(result.config().maintenanceEnabled());
+        assertEquals(7, result.config().keepHeatDays());
+        assertEquals(180, result.config().keepCohortDays());
+        assertEquals(45, result.config().keepSnapshotDays());
+        assertEquals(10, result.config().snapshotMinSessionSecs());
+        assertTrue(result.config().pruneOrphanDict());
         assertTrue(result.config().wildernessWorlds().contains("world"));
         assertEquals(280, result.config().highPingThresholdMs());
         assertEquals(4, result.config().deathLoopCount());

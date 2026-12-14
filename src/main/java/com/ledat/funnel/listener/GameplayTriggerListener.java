@@ -32,11 +32,12 @@ public final class GameplayTriggerListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamageByEntity(EntityDamageByEntityEvent event) {
+        boolean isPvpTarget = event.getEntity() instanceof Player;
         if (event.getDamager() instanceof Player player) {
-            tracking.handleCombatEngage(player);
+            tracking.handleCombatEngage(player, isPvpTarget);
         } else if (event.getDamager() instanceof Projectile projectile
                 && projectile.getShooter() instanceof Player player) {
-            tracking.handleCombatEngage(player);
+            tracking.handleCombatEngage(player, isPvpTarget);
         }
     }
 

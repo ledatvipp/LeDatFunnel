@@ -202,6 +202,21 @@ class FunnelRepositorySqliteTest {
         assertEquals("1796000250|250|4|world_1|death_loop_pve", row.recentQuits());
 
         assertEquals(1, repo.queryPlayerSnapshots(zoneUuid, server.id()).get().size());
+
+        // Orphan dict key + old snapshot pruning + storage stats & SQLite vacuum
+        DictEntry orphanFeature = repo.upsertDict(FunnelRepository.KIND_FEATURE, "survival:unused_old_key", 0, "Unused").get();
+        assertTrue(orphanFeature.id() > 0);
+        int dictPruned = repo.pruneOrphanDictEntries(100).get();
+        assertTrue(dictPruned >= 1);
+
+        int snapPruned = repo.pruneSnapshotsChunk(1_800_000_000L, 100).get();
+        assertEquals(1, snapPruned);
+        assertTrue(repo.queryPlayerSnapshots(zoneUuid, server.id()).get().isEmpty());
+
+        repo.reclaimStorageSpace(true).get();
+        List<FunnelRepository.TableStorageStat> stats = repo.queryStorageStats().get();
+        assertEquals(9, stats.size());
+        assertTrue(stats.stream().anyMatch(s -> s.tableName().equals(repo.tableDict()) && s.rowCount() > 0));
     }
 
     private static final class TestSqliteDatabaseProvider implements DatabaseProvider {

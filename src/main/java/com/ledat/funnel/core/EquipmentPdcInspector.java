@@ -30,9 +30,9 @@ import java.util.Set;
  */
 public final class EquipmentPdcInspector {
 
-    private static final int MAX_META_JSON_LEN = 1850;
-    private static final int MAX_LORE_LINES = 14;
-    private static final int MAX_LORE_LINE_LEN = 110;
+    private static final int MAX_META_JSON_LEN = 1024;
+    private static final int MAX_LORE_LINES = 8;
+    private static final int MAX_LORE_LINE_LEN = 84;
     private static final int MAX_ENCHANTS = 8;
     private static final int MAX_PDC_PROG_SIGNALS = 6;
 

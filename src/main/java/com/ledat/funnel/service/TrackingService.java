@@ -1,5 +1,6 @@
 package com.ledat.funnel.service;
 
+import com.ledat.funnel.core.BehaviorAnalyticsClassifier;
 import com.ledat.funnel.core.ClientBrandClassifier;
 import com.ledat.funnel.core.Counters;
 import com.ledat.funnel.core.EconAttribution;
@@ -180,6 +181,23 @@ public final class TrackingService {
         boolean clickedRankItemThisSession;
         boolean boughtRankThisSession;
         boolean insufficientXuRankThisSession;
+        String lastRecordedHourSlot = "";
+        int lastSampleBlockX = Integer.MIN_VALUE;
+        int lastSampleBlockZ = Integer.MIN_VALUE;
+        int lastSampleYawBucket = -1;
+        long lastBehaviorCheckEpochSec;
+        long stationarySeconds;
+        boolean afk5Recorded;
+        boolean afk20Recorded;
+        int consecutiveHighPingSamples;
+        boolean highPingSessionRecorded;
+        boolean lowTpsRecorded;
+        boolean invFullRecorded;
+        boolean mcVersionRecorded;
+        boolean session30mRecorded;
+        boolean session60mRecorded;
+        boolean pvpCombatRecorded;
+        boolean pveCombatRecorded;
         boolean pdcDirty;
 
         SessionState(UUID playerId, String playerNameLower, long joinEpochSec, String joinWorldName, double joinX, double joinZ,
@@ -501,6 +519,10 @@ public final class TrackingService {
         session.tutorialCompletedEpochSec = pdc.tutorialDoneEpoch();
         session.currentWorldName = loc.getWorld() != null ? loc.getWorld().getName() : "";
         session.currentWorldEnterEpochSec = now;
+        session.lastSampleBlockX = loc.getBlockX();
+        session.lastSampleBlockZ = loc.getBlockZ();
+        session.lastSampleYawBucket = BehaviorAnalyticsClassifier.yawBucket(loc.getYaw());
+        session.lastBehaviorCheckEpochSec = now;
         session.pdcDirty = dirty;
         if (!isNewPlayer || (profileFlags & PlayerPdcCodec.BIT_M5_COMMITTED) != 0) {
             session.m5Committed = true;
@@ -519,6 +541,17 @@ public final class TrackingService {
         }
         if (hitStreak7) {
             recordFeature(player, "retention:play_streak_7d", FeatureKind.ADOPTION, "Chuỗi online 7 ngày liên tiếp");
+        }
+        String hourSlot = BehaviorAnalyticsClassifier.peakHourSlotKey(now, cfg.timezone());
+        session.lastRecordedHourSlot = hourSlot;
+        recordFeature(player, hourSlot, FeatureKind.ADOPTION, FeatureRegistry.defaultDisplayName(hourSlot));
+        if (session.playStreak >= 3) {
+            recordFeature(player, "milestone:streak_3d", FeatureKind.ADOPTION,
+                    FeatureRegistry.defaultDisplayName("milestone:streak_3d"));
+        }
+        if (session.playStreak >= 7) {
+            recordFeature(player, "milestone:streak_7d", FeatureKind.ADOPTION,
+                    FeatureRegistry.defaultDisplayName("milestone:streak_7d"));
         }
 
         if (session.pdcDirty) {
@@ -697,29 +730,36 @@ public final class TrackingService {
         }
         int clampedSecs = (int) Math.min(Integer.MAX_VALUE, sessionSecs);
         int clampedPing = Math.max(0, Math.min(65535, pingMs));
-        String quitToken = PlayerSnapshotCodec.formatEntry(
-                new RecentQuit(now, clampedSecs, reasonCode.id(), quitWorld, quitCtx)
-        );
-        counters.recordPlayerSnapshot(cfg.serverId(), player.getUniqueId().toString(),
-                new Counters.PlayerSnapData(
-                        player.getName(),
-                        session.firstDay,
-                        session.joinEpochSec,
-                        now,
-                        clampedSecs,
-                        session.totalSessions,
-                        session.totalPlaytimeMins,
-                        session.playStreak,
-                        reasonCode.id(),
-                        quitCtx,
-                        quitWorld != null ? quitWorld : "",
-                        clampedPing,
-                        session.clientBrand != null ? session.clientBrand : "",
-                        session.profileFlags,
-                        session.activeFunnelFullName != null ? session.activeFunnelFullName : "",
-                        session.activeStep,
-                        quitToken
-                ));
+        boolean throwawaySession = session.totalSessions <= 1
+                && sessionSecs < cfg.snapshotMinSessionSecs()
+                && !session.engaged
+                && !session.movedFromSpawn
+                && reasonCode == QuitReasonCode.NORMAL;
+        if (!throwawaySession) {
+            String quitToken = PlayerSnapshotCodec.formatEntry(
+                    new RecentQuit(now, clampedSecs, reasonCode.id(), quitWorld, quitCtx)
+            );
+            counters.recordPlayerSnapshot(cfg.serverId(), player.getUniqueId().toString(),
+                    new Counters.PlayerSnapData(
+                            player.getName(),
+                            session.firstDay,
+                            session.joinEpochSec,
+                            now,
+                            clampedSecs,
+                            session.totalSessions,
+                            session.totalPlaytimeMins,
+                            session.playStreak,
+                            reasonCode.id(),
+                            quitCtx,
+                            quitWorld != null ? quitWorld : "",
+                            clampedPing,
+                            session.clientBrand != null ? session.clientBrand : "",
+                            session.profileFlags,
+                            session.activeFunnelFullName != null ? session.activeFunnelFullName : "",
+                            session.activeStep,
+                            quitToken
+                    ));
+        }
 
         if (session.pdcDirty) {
             flushPdc(player, session, true, now);
@@ -826,6 +866,7 @@ public final class TrackingService {
         }
         session.chattedThisSession = true;
         session.engaged = true;
+        session.stationarySeconds = 0L;
         updatePlayerProfile(player, PlayerPdcCodec.BIT_SOCIAL_PLAYER, 0);
         recordFeature(player, "social:chat", FeatureKind.ADOPTION,
                 FeatureRegistry.defaultDisplayName("social:chat"));
@@ -837,6 +878,7 @@ public final class TrackingService {
         if (session == null) {
             return;
         }
+        session.stationarySeconds = 0L;
         if (!session.engaged) {
             session.engaged = true;
         }
@@ -846,9 +888,31 @@ public final class TrackingService {
     }
 
     public void handleCombatEngage(Player player) {
+        handleCombatEngage(player, false);
+    }
+
+    public void handleCombatEngage(Player player, boolean pvpTarget) {
+        if (player == null) {
+            return;
+        }
         SessionState session = sessions.get(player.getUniqueId());
-        if (session != null && !session.engaged) {
+        if (session == null) {
+            return;
+        }
+        session.stationarySeconds = 0L;
+        if (!session.engaged) {
             session.engaged = true;
+        }
+        if (pvpTarget) {
+            if (!session.pvpCombatRecorded) {
+                session.pvpCombatRecorded = true;
+                recordFeature(player, "activity:pvp_combat", FeatureKind.ADOPTION,
+                        FeatureRegistry.defaultDisplayName("activity:pvp_combat"));
+            }
+        } else if (!session.pveCombatRecorded) {
+            session.pveCombatRecorded = true;
+            recordFeature(player, "activity:pve_combat", FeatureKind.ADOPTION,
+                    FeatureRegistry.defaultDisplayName("activity:pve_combat"));
         }
     }
 
@@ -857,8 +921,14 @@ public final class TrackingService {
         if (session == null) {
             return;
         }
+        session.stationarySeconds = 0L;
         if (!session.engaged) {
             session.engaged = true;
+        }
+        if (!session.pveCombatRecorded) {
+            session.pveCombatRecorded = true;
+            recordFeature(player, "activity:pve_combat", FeatureKind.ADOPTION,
+                    FeatureRegistry.defaultDisplayName("activity:pve_combat"));
         }
         if (hasMobKillTriggers) {
             triggerByType(player, TriggerType.MOB_KILL, null, null, 0);
@@ -868,7 +938,13 @@ public final class TrackingService {
     public void handlePlayerKill(Player killer, Location victimLocation) {
         SessionState session = sessions.get(killer.getUniqueId());
         if (session != null) {
+            session.stationarySeconds = 0L;
             session.engaged = true;
+            if (!session.pvpCombatRecorded) {
+                session.pvpCombatRecorded = true;
+                recordFeature(killer, "activity:pvp_combat", FeatureKind.ADOPTION,
+                        FeatureRegistry.defaultDisplayName("activity:pvp_combat"));
+            }
             updatePlayerProfile(killer, PlayerPdcCodec.BIT_PVP_PLAYER, 0);
             triggerByType(killer, TriggerType.PLAYER_KILL, null, null, 0);
         }
@@ -915,8 +991,11 @@ public final class TrackingService {
 
     public void handleInventoryOpen(Player player) {
         SessionState session = sessions.get(player.getUniqueId());
-        if (session != null && !session.usedMenuOrCmd) {
-            session.usedMenuOrCmd = true;
+        if (session != null) {
+            session.stationarySeconds = 0L;
+            if (!session.usedMenuOrCmd) {
+                session.usedMenuOrCmd = true;
+            }
         }
     }
 
@@ -933,6 +1012,7 @@ public final class TrackingService {
         if (session == null) {
             return;
         }
+        session.stationarySeconds = 0L;
         String normalized = commandLabel == null ? "" : commandLabel.toLowerCase();
         if (rawCommandLine != null && !rawCommandLine.isBlank()) {
             String switchTarget = MenuEconCatalog.extractServerTargetFromLine(rawCommandLine);
@@ -1309,6 +1389,7 @@ public final class TrackingService {
         FoliaBridge bridge = this.foliaBridge;
         boolean folia = bridge.isFolia();
         Map<World, Location> spawnCache = (!folia && cfg.heatmapEnabled()) ? new HashMap<>(8) : Map.of();
+        double currentTps = BehaviorAnalyticsClassifier.readCurrentTpsSafely();
 
         for (Player player : online) {
             SessionState session = sessions.get(player.getUniqueId());
@@ -1327,11 +1408,11 @@ public final class TrackingService {
             if (folia) {
                 bridge.runAtEntity(player, () -> {
                     if (player.isOnline()) {
-                        samplePlayerOnEntityThread(player, now, today, needsFullSample, null);
+                        samplePlayerOnEntityThread(player, now, today, needsFullSample, null, currentTps);
                     }
                 });
             } else {
-                samplePlayerOnEntityThread(player, now, today, needsFullSample, spawnCache);
+                samplePlayerOnEntityThread(player, now, today, needsFullSample, spawnCache, currentTps);
             }
         }
     }
@@ -1346,6 +1427,7 @@ public final class TrackingService {
         FoliaBridge bridge = this.foliaBridge;
         boolean folia = bridge.isFolia();
         Map<World, Location> spawnCache = (!folia && cfg.heatmapEnabled()) ? new HashMap<>(8) : Map.of();
+        double currentTps = BehaviorAnalyticsClassifier.readCurrentTpsSafely();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             SessionState session = sessions.get(player.getUniqueId());
@@ -1356,11 +1438,11 @@ public final class TrackingService {
             if (folia) {
                 bridge.runAtEntity(player, () -> {
                     if (player.isOnline()) {
-                        samplePlayerOnEntityThread(player, now, today, true, null);
+                        samplePlayerOnEntityThread(player, now, today, true, null, currentTps);
                     }
                 });
             } else {
-                samplePlayerOnEntityThread(player, now, today, true, spawnCache);
+                samplePlayerOnEntityThread(player, now, today, true, spawnCache, currentTps);
             }
         }
     }
@@ -1370,7 +1452,8 @@ public final class TrackingService {
             long now,
             int today,
             boolean fullSample,
-            Map<World, Location> spawnCache
+            Map<World, Location> spawnCache,
+            double currentTps
     ) {
         SessionState session = sessions.get(player.getUniqueId());
         if (session == null || isExempt(player)) {
@@ -1397,6 +1480,7 @@ public final class TrackingService {
         if (!session.clientBrandRecorded) {
             recordClientBrandIfNeeded(player);
         }
+        evaluateBehaviorSignals(player, session, cfg, now, currentTps);
         if ((now - session.joinEpochSec) >= 45L
                 && (session.lastEquipmentScanEpochSec == 0L || (now - session.lastEquipmentScanEpochSec) >= 600L)) {
             session.lastEquipmentScanEpochSec = now;
@@ -1412,6 +1496,98 @@ public final class TrackingService {
         }
         if (cfg.heatmapEnabled()) {
             recordHeatPoint(player.getLocation(), today, HeatLayer.PRESENCE, true, spawnCache);
+        }
+    }
+
+    private void evaluateBehaviorSignals(
+            Player player,
+            SessionState session,
+            CompiledConfig cfg,
+            long now,
+            double currentTps
+    ) {
+        if (!session.mcVersionRecorded) {
+            session.mcVersionRecorded = true;
+            boolean isBedrock = (session.profileFlags & PlayerPdcCodec.BIT_BEDROCK) != 0
+                    || (bedrockPredicate != null && bedrockPredicate.test(player));
+            int proto = BehaviorAnalyticsClassifier.readProtocolVersionSafely(player);
+            String mcVerKey = BehaviorAnalyticsClassifier.mcVersionKey(proto, isBedrock);
+            if (mcVerKey != null) {
+                recordFeature(player, mcVerKey, FeatureKind.ADOPTION,
+                        FeatureRegistry.defaultDisplayName(mcVerKey));
+            }
+        }
+
+        String slotKey = BehaviorAnalyticsClassifier.peakHourSlotKey(now, cfg.timezone());
+        if (!slotKey.equals(session.lastRecordedHourSlot)) {
+            session.lastRecordedHourSlot = slotKey;
+            recordFeature(player, slotKey, FeatureKind.ADOPTION,
+                    FeatureRegistry.defaultDisplayName(slotKey));
+        }
+
+        Location loc = player.getLocation();
+        int bx = loc.getBlockX();
+        int bz = loc.getBlockZ();
+        int yawB = BehaviorAnalyticsClassifier.yawBucket(loc.getYaw());
+        long dt = session.lastBehaviorCheckEpochSec > 0L
+                ? Math.max(0L, Math.min(180L, now - session.lastBehaviorCheckEpochSec))
+                : 0L;
+        session.lastBehaviorCheckEpochSec = now;
+        if (bx == session.lastSampleBlockX && bz == session.lastSampleBlockZ && yawB == session.lastSampleYawBucket) {
+            session.stationarySeconds += dt;
+            if (!session.afk5Recorded && session.stationarySeconds >= 300L) {
+                session.afk5Recorded = true;
+                recordFeature(player, "activity:afk_5m", FeatureKind.ADOPTION,
+                        FeatureRegistry.defaultDisplayName("activity:afk_5m"));
+            }
+            if (!session.afk20Recorded && session.stationarySeconds >= 1200L) {
+                session.afk20Recorded = true;
+                recordFeature(player, "activity:afk_20m", FeatureKind.ADOPTION,
+                        FeatureRegistry.defaultDisplayName("activity:afk_20m"));
+            }
+        } else {
+            session.lastSampleBlockX = bx;
+            session.lastSampleBlockZ = bz;
+            session.lastSampleYawBucket = yawB;
+            session.stationarySeconds = 0L;
+        }
+
+        long sessionSecs = Math.max(0L, now - session.joinEpochSec);
+        if (!session.session30mRecorded && sessionSecs >= 1800L) {
+            session.session30mRecorded = true;
+            recordFeature(player, "milestone:session_30m", FeatureKind.ADOPTION,
+                    FeatureRegistry.defaultDisplayName("milestone:session_30m"));
+        }
+        if (!session.session60mRecorded && sessionSecs >= 3600L) {
+            session.session60mRecorded = true;
+            recordFeature(player, "milestone:session_60m", FeatureKind.ADOPTION,
+                    FeatureRegistry.defaultDisplayName("milestone:session_60m"));
+        }
+
+        if (!session.lowTpsRecorded && currentTps > 0.0 && currentTps < BehaviorAnalyticsClassifier.LOW_TPS_THRESHOLD) {
+            session.lowTpsRecorded = true;
+            recordFeature(player, "friction:server_low_tps", FeatureKind.FRICTION,
+                    FeatureRegistry.defaultDisplayName("friction:server_low_tps"));
+        }
+
+        if (!session.highPingSessionRecorded) {
+            if (player.getPing() >= cfg.highPingThresholdMs()) {
+                session.consecutiveHighPingSamples++;
+                if (session.consecutiveHighPingSamples >= 2) {
+                    session.highPingSessionRecorded = true;
+                    recordFeature(player, "friction:high_ping_session", FeatureKind.FRICTION,
+                            FeatureRegistry.defaultDisplayName("friction:high_ping_session"));
+                }
+            } else {
+                session.consecutiveHighPingSamples = 0;
+            }
+        }
+
+        if (session.engaged && !session.invFullRecorded
+                && BehaviorAnalyticsClassifier.isInventoryFull(player.getInventory())) {
+            session.invFullRecorded = true;
+            recordFeature(player, "friction:inventory_full", FeatureKind.FRICTION,
+                    FeatureRegistry.defaultDisplayName("friction:inventory_full"));
         }
     }
 
@@ -2448,6 +2624,14 @@ public final class TrackingService {
 
     private void emitJoinSnapshot(Player player, SessionState session, CompiledConfig cfg, String worldName) {
         if (player == null || session == null || cfg == null) {
+            return;
+        }
+        long elapsed = Math.max(0L, Instant.now().getEpochSecond() - session.joinEpochSec);
+        if (cfg.snapshotMinSessionSecs() > 0
+                && session.totalSessions <= 1
+                && !session.engaged
+                && !session.movedFromSpawn
+                && elapsed < cfg.snapshotMinSessionSecs()) {
             return;
         }
         counters.recordPlayerSnapshot(cfg.serverId(), player.getUniqueId().toString(),

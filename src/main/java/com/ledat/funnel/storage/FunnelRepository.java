@@ -195,6 +195,9 @@ public final class FunnelRepository {
     public record RawHotspot(int cx, int cz, long hits) {
     }
 
+    public record TableStorageStat(String tableName, long rowCount, long sizeBytes) {
+    }
+
     private final DatabaseProvider database;
     private final String tDict;
     private final String tFunnelDay;
@@ -1207,6 +1210,173 @@ public final class FunnelRepository {
                 ps.setInt(2, Math.max(1, limit));
                 return ps.executeUpdate();
             }
+        });
+    }
+
+    public CompletableFuture<Integer> pruneSnapshotsChunk(long cutoffEpochSec, int limit) {
+        boolean sqlite = isSqlite();
+        return database.query("funnel-prune-snaps", conn -> {
+            String sql = sqlite
+                    ? "DELETE FROM " + tPlayerSnap + " WHERE rowid IN (SELECT rowid FROM " + tPlayerSnap
+                    + " WHERE (CASE WHEN last_join_epoch >= last_quit_epoch THEN last_join_epoch ELSE last_quit_epoch END) < ? LIMIT ?)"
+                    : "DELETE FROM " + tPlayerSnap
+                    + " WHERE GREATEST(last_join_epoch, last_quit_epoch) < ? LIMIT ?";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setLong(1, cutoffEpochSec);
+                ps.setInt(2, Math.max(1, limit));
+                return ps.executeUpdate();
+            }
+        });
+    }
+
+    public CompletableFuture<Integer> pruneOrphanDictEntries(int limit) {
+        boolean sqlite = isSqlite();
+        int safeLimit = Math.max(1, limit);
+        return database.query("funnel-prune-dict", conn -> {
+            int deleted = 0;
+            String featSql = sqlite
+                    ? "DELETE FROM " + tDict + " WHERE id IN (SELECT d.id FROM " + tDict + " d WHERE d.kind = " + KIND_FEATURE
+                    + " AND NOT EXISTS (SELECT 1 FROM " + tFeatureDay + " f WHERE f.feature_id = d.id) LIMIT ?)"
+                    : "DELETE d FROM " + tDict + " d LEFT JOIN " + tFeatureDay + " f ON f.feature_id = d.id "
+                    + "WHERE d.kind = " + KIND_FEATURE + " AND f.feature_id IS NULL LIMIT ?";
+            if (!sqlite) {
+                // MySQL single-table DELETE with LIMIT does not support JOIN + LIMIT in all versions, so subquery with derived table
+                featSql = "DELETE FROM " + tDict + " WHERE kind = " + KIND_FEATURE + " AND id IN (SELECT id FROM ("
+                        + "SELECT d.id FROM " + tDict + " d LEFT JOIN " + tFeatureDay + " f ON f.feature_id = d.id "
+                        + "WHERE d.kind = " + KIND_FEATURE + " AND f.feature_id IS NULL LIMIT ?"
+                        + ") sub)";
+            }
+            try (PreparedStatement ps = conn.prepareStatement(featSql)) {
+                ps.setInt(1, safeLimit);
+                deleted += ps.executeUpdate();
+            }
+
+            String econSql = sqlite
+                    ? "DELETE FROM " + tDict + " WHERE id IN (SELECT d.id FROM " + tDict + " d WHERE d.kind = " + KIND_ECON
+                    + " AND NOT EXISTS (SELECT 1 FROM " + tEconDay + " e WHERE e.source_id = d.id) LIMIT ?)"
+                    : "DELETE FROM " + tDict + " WHERE kind = " + KIND_ECON + " AND id IN (SELECT id FROM ("
+                    + "SELECT d.id FROM " + tDict + " d LEFT JOIN " + tEconDay + " e ON e.source_id = d.id "
+                    + "WHERE d.kind = " + KIND_ECON + " AND e.source_id IS NULL LIMIT ?"
+                    + ") sub)";
+            try (PreparedStatement ps = conn.prepareStatement(econSql)) {
+                ps.setInt(1, safeLimit);
+                deleted += ps.executeUpdate();
+            }
+            return deleted;
+        });
+    }
+
+    public CompletableFuture<Boolean> tryAcquireMaintenanceLock() {
+        if (isSqlite()) {
+            return CompletableFuture.completedFuture(true);
+        }
+        return database.query("funnel-maint-lock", conn -> {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT GET_LOCK('ledatfunnel_maint', 0)");
+                 ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getInt(1) == 1;
+            }
+        });
+    }
+
+    public CompletableFuture<Void> releaseMaintenanceLock() {
+        if (isSqlite()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        return database.query("funnel-maint-unlock", conn -> {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT RELEASE_LOCK('ledatfunnel_maint')")) {
+                ps.executeQuery();
+            }
+            return null;
+        });
+    }
+
+    public CompletableFuture<Void> reclaimStorageSpace(boolean aggressiveCompact) {
+        boolean sqlite = isSqlite();
+        return database.query("funnel-reclaim-storage", conn -> {
+            List<String> allTables = List.of(
+                    tDict, tFunnelDay, tCohortDay, tQuitDay, tHeat,
+                    tFeatureDay, tEconDay, tSegmentDay, tPlayerSnap
+            );
+            try (Statement st = conn.createStatement()) {
+                if (sqlite) {
+                    st.execute("PRAGMA optimize");
+                    if (aggressiveCompact) {
+                        st.execute("VACUUM");
+                    } else {
+                        st.execute("PRAGMA incremental_vacuum(200)");
+                    }
+                } else {
+                    String joined = String.join(", ", allTables);
+                    st.execute((aggressiveCompact ? "OPTIMIZE TABLE " : "ANALYZE TABLE ") + joined);
+                }
+            }
+            return null;
+        });
+    }
+
+    public CompletableFuture<List<TableStorageStat>> queryStorageStats() {
+        boolean sqlite = isSqlite();
+        return database.query("funnel-storage-stats", conn -> {
+            List<String> allTables = List.of(
+                    tDict, tFunnelDay, tCohortDay, tQuitDay, tHeat,
+                    tFeatureDay, tEconDay, tSegmentDay, tPlayerSnap
+            );
+            List<TableStorageStat> out = new ArrayList<>(allTables.size());
+            if (sqlite) {
+                long totalFileBytes = 0L;
+                try (Statement st = conn.createStatement()) {
+                    try (ResultSet rs = st.executeQuery("PRAGMA page_count")) {
+                        long pages = rs.next() ? rs.getLong(1) : 0L;
+                        try (ResultSet prs = st.executeQuery("PRAGMA page_size")) {
+                            long pageSize = prs.next() ? prs.getLong(1) : 4096L;
+                            totalFileBytes = pages * pageSize;
+                        }
+                    }
+                }
+                long totalRows = 0L;
+                List<long[]> counts = new ArrayList<>(allTables.size());
+                try (Statement st = conn.createStatement()) {
+                    for (String t : allTables) {
+                        long cnt = 0L;
+                        try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM " + t)) {
+                            if (rs.next()) {
+                                cnt = rs.getLong(1);
+                            }
+                        }
+                        totalRows += cnt;
+                        counts.add(new long[]{cnt});
+                    }
+                }
+                for (int i = 0; i < allTables.size(); i++) {
+                    long cnt = counts.get(i)[0];
+                    long estBytes = totalRows > 0 ? Math.round((cnt * (double) totalFileBytes) / totalRows) : 0L;
+                    out.add(new TableStorageStat(allTables.get(i), cnt, estBytes));
+                }
+            } else {
+                Map<String, TableStorageStat> byName = new HashMap<>();
+                String placeholders = String.join(",", java.util.Collections.nCopies(allTables.size(), "?"));
+                String sql = "SELECT TABLE_NAME, TABLE_ROWS, COALESCE(DATA_LENGTH, 0) + COALESCE(INDEX_LENGTH, 0) AS total_bytes "
+                        + "FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (" + placeholders + ")";
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    for (int i = 0; i < allTables.size(); i++) {
+                        ps.setString(i + 1, allTables.get(i));
+                    }
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            String tbl = rs.getString("TABLE_NAME");
+                            byName.put(tbl, new TableStorageStat(
+                                    tbl,
+                                    Math.max(0L, rs.getLong("TABLE_ROWS")),
+                                    Math.max(0L, rs.getLong("total_bytes"))
+                            ));
+                        }
+                    }
+                }
+                for (String t : allTables) {
+                    out.add(byName.getOrDefault(t, new TableStorageStat(t, 0L, 0L)));
+                }
+            }
+            return out;
         });
     }
 

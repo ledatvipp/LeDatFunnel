@@ -43,7 +43,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
 
-    private static final int CONFIG_VERSION = 6;
+    private static final int CONFIG_VERSION = 7;
 
     private HookManager hookManager;
     private LeDatPlatformApi platform;
@@ -109,7 +109,7 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         trackingService = new TrackingService(this, cfg, counters);
         trackingService.setFoliaBridge(foliaBridge);
         flushService = new FlushService(this, trackingService, repository);
-        maintenanceService = new MaintenanceService(this, platform, trackingService, repository);
+        maintenanceService = new MaintenanceService(this, platform, trackingService, repository, flushService);
         ReportService reportService = new ReportService(trackingService, repository);
         funnelMenus = new FunnelMenus(this, platform, trackingService, reportService);
         GrafanaExporter grafanaExporter = new GrafanaExporter(this, platform, trackingService, repository);
@@ -140,7 +140,7 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         pm.registerEvents(new GameplayTriggerListener(trackingService), this);
         pm.registerEvents(new CommandTriggerListener(trackingService), this);
 
-        new FunnelCommand(this, platform, trackingService, flushService, repository, reportService, funnelMenus, grafanaExporter, hookManager).register();
+        new FunnelCommand(this, platform, trackingService, flushService, repository, maintenanceService, reportService, funnelMenus, grafanaExporter, hookManager).register();
         Bukkit.getServicesManager().register(FunnelApi.class, this, this, ServicePriority.Normal);
 
         // Staggered 2-second sampler slices distribute heatmap/hook CPU evenly across entity threads on Folia & Paper.

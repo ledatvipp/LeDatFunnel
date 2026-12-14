@@ -34,6 +34,7 @@ import com.ledat.funnel.model.SegmentReport;
 import com.ledat.funnel.model.StepReport;
 import com.ledat.funnel.service.FlushService;
 import com.ledat.funnel.service.GrafanaExporter;
+import com.ledat.funnel.service.MaintenanceService;
 import com.ledat.funnel.service.ReportService;
 import com.ledat.funnel.service.TrackingService;
 import com.ledat.funnel.storage.FunnelRepository;
@@ -42,7 +43,9 @@ import com.ledat.funnel.storage.FunnelRepository.PlayerSnapshotRow;
 import com.ledat.funnel.storage.FunnelRepository.RawEconRow;
 import com.ledat.funnel.storage.FunnelRepository.RawFeatureRow;
 import com.ledat.funnel.storage.FunnelRepository.RawHotspot;
+import com.ledat.funnel.storage.FunnelRepository.TableStorageStat;
 import com.ledat.funnel.template.sound.SoundPalette;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
@@ -73,6 +76,7 @@ public final class FunnelCommand {
     private final TrackingService tracking;
     private final FlushService flush;
     private final FunnelRepository repository;
+    private final MaintenanceService maintenance;
     private final ReportService reports;
     private final FunnelMenus menus;
     private final GrafanaExporter grafana;
@@ -89,11 +93,27 @@ public final class FunnelCommand {
             GrafanaExporter grafana,
             HookManager hookManager
     ) {
+        this(plugin, platform, tracking, flush, repository, null, reports, menus, grafana, hookManager);
+    }
+
+    public FunnelCommand(
+            Plugin plugin,
+            LeDatPlatformApi platform,
+            TrackingService tracking,
+            FlushService flush,
+            FunnelRepository repository,
+            MaintenanceService maintenance,
+            ReportService reports,
+            FunnelMenus menus,
+            GrafanaExporter grafana,
+            HookManager hookManager
+    ) {
         this.plugin = plugin;
         this.platform = platform;
         this.tracking = tracking;
         this.flush = flush;
         this.repository = repository;
+        this.maintenance = maintenance;
         this.reports = reports;
         this.menus = menus;
         this.grafana = grafana;
@@ -210,6 +230,13 @@ public final class FunnelCommand {
                         .permission("ledatfunnel.admin")
                         .exactArgs(0)
                         .executor(this::handleDebug))
+                .subCommand("storage", sub -> sub
+                        .permission("ledatfunnel.admin")
+                        .rateLimit(2, Duration.ofSeconds(3))
+                        .optionalWordArgument("action")
+                        .minArgs(0).maxArgs(1)
+                        .suggestions("action", ctx -> List.of("stats", "prune", "compact"))
+                        .executor(this::handleStorage))
                 .subCommand("grafana", sub -> sub
                         .permission("ledatfunnel.admin")
                         .exactArgs(0)
@@ -791,6 +818,70 @@ public final class FunnelCommand {
                 ));
             });
         });
+    }
+
+    private void handleStorage(CommandContext ctx) {
+        CommandSender sender = ctx.sender();
+        String action = ctx.arg(0, "stats").trim().toLowerCase(Locale.ROOT);
+        if ("prune".equals(action) || "compact".equals(action)) {
+            if (maintenance == null) {
+                sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>MaintenanceService chưa được khởi tạo.</red>"));
+                return;
+            }
+            boolean compact = "compact".equals(action);
+            sender.sendMessage(MiniMessage.miniMessage().deserialize("<gray>Đang chạy dọn dẹp DB (" + action + ")...</gray>"));
+            maintenance.runCleanupNow(compact).whenComplete((summary, error) ->
+                    platform.scheduler().scoped(plugin).runSender(sender, () -> {
+                        if (error != null || summary == null) {
+                            String msg = error != null && error.getMessage() != null ? error.getMessage() : "unknown";
+                            sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>Dọn dẹp thất bại: " + msg + "</red>"));
+                            return;
+                        }
+                        if (!summary.lockAcquired()) {
+                            sender.sendMessage(MiniMessage.miniMessage().deserialize("<yellow>Một server khác đang giữ lock bảo trì hoặc tác vụ đang chạy.</yellow>"));
+                            return;
+                        }
+                        sender.sendMessage(MiniMessage.miniMessage().deserialize(
+                                "<green>Hoàn tất bảo trì DB:</green> <white>" + summary.rowsDeleted() + "</white> dòng cũ · "
+                                        + "<white>" + summary.snapshotsDeleted() + "</white> snapshot cũ · "
+                                        + "<white>" + summary.dictDeleted() + "</white> dict mồ côi"
+                                        + (summary.compacted() ? " <aqua>(đã nén/thu hồi dung lượng)</aqua>" : "")
+                        ));
+                    }));
+            return;
+        }
+        repository.queryStorageStats().whenComplete((stats, error) ->
+                platform.scheduler().scoped(plugin).runSender(sender, () -> {
+                    if (error != null || stats == null) {
+                        send(sender, "report.failed", Map.of());
+                        return;
+                    }
+                    long totalRows = 0L;
+                    long totalBytes = 0L;
+                    sender.sendMessage(MiniMessage.miniMessage().deserialize("<gold><bold>=== Thống kê dung lượng DB LeDatFunnel ===</bold></gold>"));
+                    for (TableStorageStat s : stats) {
+                        totalRows += s.rowCount();
+                        totalBytes += s.sizeBytes();
+                        sender.sendMessage(MiniMessage.miniMessage().deserialize(
+                                "<dark_gray> - </dark_gray><white>" + s.tableName() + "</white>"
+                                        + " <gray>| " + s.rowCount() + " dòng | " + formatBytes(s.sizeBytes()) + "</gray>"
+                        ));
+                    }
+                    sender.sendMessage(MiniMessage.miniMessage().deserialize(
+                            "<aqua>Tổng cộng:</aqua> <white>" + totalRows + " dòng</white> · <yellow>" + formatBytes(totalBytes) + "</yellow>"
+                    ));
+                }));
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes < 1024L) {
+            return bytes + " B";
+        }
+        double kb = bytes / 1024.0;
+        if (kb < 1024.0) {
+            return String.format(Locale.ROOT, "%.1f KB", kb);
+        }
+        return String.format(Locale.ROOT, "%.2f MB", kb / 1024.0);
     }
 
     private void handleGrafana(CommandContext ctx) {

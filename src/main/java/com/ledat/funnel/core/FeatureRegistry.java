@@ -242,7 +242,29 @@ public final class FeatureRegistry {
             Map.entry("rank_menu:click", "Bấm xem / chọn gói Rank"),
             Map.entry("friction:rank_browse_no_buy", "Mở xem Menu Rank nhưng không mua"),
             Map.entry("friction:rank_click_no_buy", "Bấm chọn gói Rank nhưng bỏ không mua"),
-            Map.entry("friction:rank_insufficient_xu", "Bấm mua Rank nhưng thiếu Xu")
+            Map.entry("friction:rank_insufficient_xu", "Bấm mua Rank nhưng thiếu Xu"),
+            Map.entry("activity:slot_00_04", "Khung giờ 00h–04h (Đêm khuya)"),
+            Map.entry("activity:slot_04_08", "Khung giờ 04h–08h (Sáng sớm)"),
+            Map.entry("activity:slot_08_12", "Khung giờ 08h–12h (Buổi sáng)"),
+            Map.entry("activity:slot_12_16", "Khung giờ 12h–16h (Buổi chiều)"),
+            Map.entry("activity:slot_16_20", "Khung giờ 16h–20h (Chiều tối)"),
+            Map.entry("activity:slot_20_24", "Khung giờ 20h–24h (Giờ vàng)"),
+            Map.entry("activity:afk_5m", "Đứng AFK >= 5 phút"),
+            Map.entry("activity:afk_20m", "Treo máy AFK >= 20 phút"),
+            Map.entry("activity:pvp_combat", "Tham gia giao tranh PvP"),
+            Map.entry("activity:pve_combat", "Tham gia đánh Quái / Boss PvE"),
+            Map.entry("mcver:bedrock", "Phiên bản MC: Bedrock (Geyser)"),
+            Map.entry("mcver:1_21_plus", "Phiên bản MC: Java 1.21+"),
+            Map.entry("mcver:1_20", "Phiên bản MC: Java 1.20.x"),
+            Map.entry("mcver:1_19", "Phiên bản MC: Java 1.19.x"),
+            Map.entry("mcver:1_18_or_older", "Phiên bản MC: Java <= 1.18"),
+            Map.entry("milestone:session_30m", "Chơi liền mạch >= 30 phút"),
+            Map.entry("milestone:session_60m", "Chơi liền mạch >= 60 phút"),
+            Map.entry("milestone:streak_3d", "Chuỗi quay lại >= 3 ngày"),
+            Map.entry("milestone:streak_7d", "Chuỗi quay lại >= 7 ngày"),
+            Map.entry("friction:server_low_tps", "Trải nghiệm khi Server tụt TPS (<17.5)"),
+            Map.entry("friction:high_ping_session", "Ping cao kéo dài trong phiên"),
+            Map.entry("friction:inventory_full", "Đầy túi đồ khi đang chơi/farm")
     );
 
     private FeatureRegistry() {

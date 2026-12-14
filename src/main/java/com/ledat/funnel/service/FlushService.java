@@ -178,6 +178,16 @@ public final class FlushService {
         return econIds.get(fullName);
     }
 
+    public void invalidateDictCache() {
+        serverIds.clear();
+        funnelIds.clear();
+        worldIds.clear();
+        featureIds.clear();
+        econIds.clear();
+        dictCache.clear();
+        dictReady.set(false);
+    }
+
     public List<DictEntry> cachedDictEntries(int kind) {
         List<DictEntry> out = new ArrayList<>();
         for (DictEntry entry : dictCache.values()) {
