@@ -191,6 +191,9 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
             return;
         }
         try {
+            if (flushService != null) {
+                flushService.markShuttingDown();
+            }
             if (trackingService != null) {
                 trackingService.shutdownOnlineSessions();
             }

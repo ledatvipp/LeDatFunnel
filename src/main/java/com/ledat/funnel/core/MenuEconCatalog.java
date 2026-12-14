@@ -647,6 +647,20 @@ public final class MenuEconCatalog {
             }
         }
 
+        // zMenu v3 click-requirement / click-requirements (left-click -> requirements list + success actions)
+        for (String zReqKey : new String[] { "click-requirement", "click-requirements" }) {
+            ConfigurationSection zReqRoot = sec.getConfigurationSection(zReqKey);
+            if (zReqRoot != null) {
+                collectZMenuClickReqSection(zReqRoot, dest);
+            }
+        }
+        if (sec.isList("requirements")) {
+            collectZMenuRequirementList(sec.getList("requirements", List.of()), dest);
+        }
+        if (sec.isList("success")) {
+            collectZMenuRequirementList(sec.getList("success", List.of()), dest);
+        }
+
         // zMenu v3 actions (either Map<String, Section> or List<Map<?, ?>> / List<String>)
         if (sec.isList("actions")) {
             for (Object entry : sec.getList("actions", List.of())) {
@@ -781,6 +795,59 @@ public final class MenuEconCatalog {
                 String action = rawAct == null ? "" : String.valueOf(rawAct).trim();
                 boolean isGive = type.contains("give") || "give".equalsIgnoreCase(action) || "add".equalsIgnoreCase(action);
                 dest.add((isGive ? "[givepoints] " : "[takepoints] ") + amt);
+            }
+        }
+    }
+
+    private static void collectZMenuClickReqSection(ConfigurationSection root, List<String> dest) {
+        if (root.isList("requirements")) {
+            collectZMenuRequirementList(root.getList("requirements", List.of()), dest);
+        }
+        if (root.isList("success")) {
+            collectZMenuRequirementList(root.getList("success", List.of()), dest);
+        }
+        for (String childKey : root.getKeys(false)) {
+            if (root.isConfigurationSection(childKey)) {
+                ConfigurationSection child = root.getConfigurationSection(childKey);
+                if (child != null) {
+                    collectZMenuClickReqSection(child, dest);
+                }
+            }
+        }
+    }
+
+    private static void collectZMenuRequirementList(List<?> list, List<String> dest) {
+        for (Object item : list) {
+            if (item instanceof String s && !s.isBlank()) {
+                dest.add(s);
+            } else if (item instanceof Map<?, ?> map) {
+                collectZMenuRequirementMap(map, dest);
+            }
+        }
+    }
+
+    private static void collectZMenuRequirementMap(Map<?, ?> map, List<String> dest) {
+        collectFromActionMap(map, dest);
+        Object rawType = map.get("type");
+        if (rawType != null) {
+            String type = String.valueOf(rawType).trim().toLowerCase(Locale.ROOT);
+            if ("placeholder".equals(type)) {
+                String ph = map.get("placeholder") != null ? String.valueOf(map.get("placeholder")).toLowerCase(Locale.ROOT) : "";
+                if (ph.contains("playerpoints")) {
+                    Object rawVal = map.get("value");
+                    long val = rawVal instanceof Number n ? n.longValue() : safeParseLong(rawVal != null ? String.valueOf(rawVal) : "");
+                    if (val > 0L) {
+                        dest.add("[takepoints] " + val);
+                    }
+                }
+            }
+        }
+        for (String branchKey : new String[] { "success", "deny", "else", "actions" }) {
+            Object branch = map.get(branchKey);
+            if (branch instanceof List<?> subList) {
+                collectZMenuRequirementList(subList, dest);
+            } else if (branch instanceof Map<?, ?> subMap) {
+                collectZMenuRequirementMap(subMap, dest);
             }
         }
     }
@@ -1130,7 +1197,8 @@ public final class MenuEconCatalog {
                 .replaceAll("\\s*\\([^)]*\\)\\s*", " ")
                 .replaceAll("\\s*\\[[^\\]]*]\\s*", " ")
                 .replaceAll("(?i)\\b(?:bam de vao|click to join|click to play|nhan de vao|chon cum|may chu)\\b", " ")
-                .replaceAll("[▶►»•|]+", " ")
+                .replaceAll("[▶►»•|▸›]+", " ")
+                .replaceAll("^[>\\-*~•▸›»\\s]+", "")
                 .replaceAll("\\s+", " ")
                 .trim();
         if (trimmed.isBlank()) {

@@ -52,6 +52,7 @@ public final class FlushService {
     private final AtomicLong lastFlushDurationMs = new AtomicLong(0L);
     private final AtomicLong lastErrorWarnEpochSec = new AtomicLong(0L);
     private final AtomicLong nextRetryEpochSec = new AtomicLong(0L);
+    private volatile boolean shuttingDown = false;
     private volatile String lastError = "";
 
     public FlushService(Plugin plugin, TrackingService tracking, FunnelRepository repository) {
@@ -99,6 +100,10 @@ public final class FlushService {
             futures.add(ensureDict(u.kind(), u.name(), u.flags(), u.meta()));
         }
         return CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new));
+    }
+
+    public void markShuttingDown() {
+        this.shuttingDown = true;
     }
 
     public CompletableFuture<Void> flushNow() {
@@ -270,7 +275,13 @@ public final class FlushService {
     }
 
     private CompletableFuture<DictEntry> ensureDict(int kind, String name, int flags, String meta) {
-        return repository.upsertDict(kind, name, flags, meta).thenApply(entry -> {
+        String safeName = name == null ? "" : (name.length() > 96 ? name.substring(0, 96) : name);
+        String safeMeta = meta == null ? "" : (meta.length() > 2048 ? meta.substring(0, 2048) : meta);
+        DictEntry cached = dictCache.get(kind + ":" + safeName);
+        if (cached != null && cached.flags() == flags && safeMeta.equals(cached.meta())) {
+            return CompletableFuture.completedFuture(cached);
+        }
+        return repository.upsertDict(kind, safeName, flags, safeMeta).thenApply(entry -> {
             cacheDictEntry(entry);
             return entry;
         });
@@ -370,13 +381,16 @@ public final class FlushService {
     }
 
     private void recordFailure(Throwable error) {
+        Throwable root = error.getCause() != null ? error.getCause() : error;
+        String msg = root.getMessage() != null ? root.getMessage() : root.getClass().getSimpleName();
+        lastError = msg;
+        if (shuttingDown && msg.toLowerCase(java.util.Locale.ROOT).contains("queue full")) {
+            return;
+        }
         int failures = consecutiveFailures.incrementAndGet();
         long now = Instant.now().getEpochSecond();
         long backoffSec = Math.min(120L, 15L << Math.min(3, Math.max(0, failures - 1)));
         nextRetryEpochSec.set(now + backoffSec);
-        Throwable root = error.getCause() != null ? error.getCause() : error;
-        String msg = root.getMessage() != null ? root.getMessage() : root.getClass().getSimpleName();
-        lastError = msg;
         long prev = lastErrorWarnEpochSec.get();
         if (now - prev >= 30L && lastErrorWarnEpochSec.compareAndSet(prev, now)) {
             plugin.getLogger().warning("Flush to database failed (retry in " + backoffSec + "s): " + msg);

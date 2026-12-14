@@ -270,5 +270,45 @@ class MenuEconCatalogTest {
         assertEquals("send_target", MenuEconCatalog.extractServerTargetFromAction("send_to_server", "send-target".replace('-', '_')));
         assertEquals("boxpvp", MenuEconCatalog.extractServerTargetFromLine("[console] ajqueue send %player% boxpvp"));
         assertEquals("blockfruit2", MenuEconCatalog.inferClusterSlug("&#55FF55BlockFruit2 &7(Bấm để vào)", "slot_10"));
+        assertEquals("SMP", MenuEconCatalog.cleanClusterLabel("> SMP", "smp"));
+    }
+
+    @Test
+    void indexesZMenuV3ClickRequirementPlaceholdersAndSuccessCommands(@TempDir Path tmp) throws Exception {
+        Path zmDir = tmp.resolve("zMenu/inventories");
+        Files.createDirectories(zmDir);
+        Files.writeString(zmDir.resolve("shopkey.yml"), """
+                name: 'Cua hang Rank'
+                items:
+                  rank1:
+                    slot: 11
+                    item:
+                      material: GOLD_INGOT
+                      name: '<gold>Mua Rank VIP 1</gold>'
+                    click-requirement:
+                      left-click:
+                        clicks:
+                          - ALL
+                        requirements:
+                          - type: placeholder
+                            placeholder: '%playerpoints_points%'
+                            value: '50'
+                            action: SUPERIOR_OR_EQUAL
+                            success:
+                              - type: close
+                              - type: console_command
+                                commands:
+                                  - 'points take %player% 50'
+                                  - 'lp user %player% parent add vip1'
+                """, StandardCharsets.UTF_8);
+
+        MenuEconCatalog catalog = new MenuEconCatalog();
+        catalog.reloadFromPluginsDir(tmp.toFile());
+        CatalogEntry entry = catalog.lookupClick("zmenu", "shopkey", 11, "Mua Rank VIP 1");
+        assertNotNull(entry);
+        assertEquals(50L, entry.amount());
+        assertEquals("vip1", entry.lpGroup());
+        assertEquals("lp_rank:vip1", entry.econKey());
+        assertFalse(entry.isEarn());
     }
 }

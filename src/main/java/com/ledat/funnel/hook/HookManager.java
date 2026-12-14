@@ -85,7 +85,10 @@ public final class HookManager {
                 new BoxMineSuiteHook(),
                 new TurtleKothHook(),
                 new TurtlePetHook(),
-                new TurtleSuiteHook()
+                new TurtleSuiteHook(),
+                new MythicMobsHook(),
+                new CrazyEnvoysHook(),
+                new LeDatEcosystemExtraHook()
         );
     }
 

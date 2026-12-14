@@ -57,8 +57,17 @@ class FunnelRepositorySqliteTest {
         DictEntry server = repo.upsertDict(FunnelRepository.KIND_SERVER, "survival", 0, "").get();
         DictEntry funnel = repo.upsertDict(FunnelRepository.KIND_FUNNEL, "survival:onboard", 0, "Join|Mine").get();
         DictEntry world = repo.upsertDict(FunnelRepository.KIND_WORLD, "survival:spawn", 8, "").get();
-        assertTrue(server.id() > 0 && funnel.id() > 0 && world.id() > 0);
-        assertEquals(3, repo.loadAllDict().get().size());
+        assertEquals(server.id(), repo.upsertDict(FunnelRepository.KIND_SERVER, "survival", 0, "").get().id());
+        // Calling upsertDict repeatedly with the same values must reuse id cleanly without burning AUTO_INCREMENT
+        DictEntry first = repo.upsertDict(FunnelRepository.KIND_FEATURE, "survival:repeated_key", 0, "Label A").get();
+        DictEntry second = repo.upsertDict(FunnelRepository.KIND_FEATURE, "survival:repeated_key", 0, "Label A").get();
+        DictEntry updated = repo.upsertDict(FunnelRepository.KIND_FEATURE, "survival:repeated_key", 0, "Label B").get();
+        DictEntry after = repo.upsertDict(FunnelRepository.KIND_FEATURE, "survival:next_key", 0, "Next").get();
+        assertEquals(first.id(), second.id());
+        assertEquals(first.id(), updated.id());
+        assertEquals("Label B", updated.meta());
+        assertEquals(first.id() + 1, after.id());
+        assertEquals(5, repo.loadAllDict().get().size());
 
         ResolvedBatch batch = new ResolvedBatch(
                 List.of(

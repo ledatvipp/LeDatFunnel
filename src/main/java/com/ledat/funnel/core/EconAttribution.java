@@ -72,7 +72,23 @@ public final class EconAttribution {
             new PrefixRule("vn.ledat.theforge.", "theforge", "Rèn đồ (LeDatTheForge)"),
             new PrefixRule("org.ledat.vyLonGen.", "vylongen", "Máy tạo VyLonGen"),
             new PrefixRule("com.artillexstudios.axafkzone.", "afk", "AFK Rewards"),
-            new PrefixRule("org.ledat.plugin.practice.", "practice", "Practice / FFA")
+            new PrefixRule("org.ledat.plugin.practice.", "practice", "Practice / FFA"),
+            new PrefixRule("org.ledat.plugin.cosmetic.", "cosmetics", "Mỹ phẩm (LeDatCosmetics)"),
+            new PrefixRule("org.sieunhanngao.leDatLottery.", "lottery", "Xổ số (LeDatLottery)"),
+            new PrefixRule("vn.ledat.recombobulator.", "recombobulator", "Nâng bậc (LeDatRecombobulator)"),
+            new PrefixRule("com.ledat.packmenu.", "packmenu", "Gói quà (LeDatPackMenu)"),
+            new PrefixRule("me.ledat.bundle.", "bundle", "Gói vật phẩm (LeDatBundle)"),
+            new PrefixRule("org.ledat.leDatRunes.", "runes", "Cổ ngữ (LeDatRunes)"),
+            new PrefixRule("vn.ledat.skyfreeruby.", "skyfree_ruby", "Cửa hàng Ruby (SkyFree)"),
+            new PrefixRule("org.ledat.leDatTinDung.", "tindung", "Tín dụng (LeDatTinDung)"),
+            new PrefixRule("org.ledat.leDatWorldBoss.", "worldboss", "Boss Thế Giới"),
+            new PrefixRule("dev.anhcraft.timedmmoitems.", "timed_mmoitems", "Trang bị MMO có hạn"),
+            new PrefixRule("net.Indyuce.mmoitems.", "mmoitems", "Trang bị MMOItems"),
+            new PrefixRule("com.nexomc.nexo.", "nexo", "Vật phẩm Nexo"),
+            new PrefixRule("io.lumine.mythic.", "mythicmobs", "Boss MythicMobs"),
+            new PrefixRule("dev.aurelium.auraskills.", "auraskills", "Kỹ năng AuraSkills"),
+            new PrefixRule("com.artillexstudios.axvaults.", "axvaults", "Kho đồ AxVaults"),
+            new PrefixRule("com.badbones69.crazyenvoys.", "crazyenvoys", "Sự kiện Envoy")
     );
 
     private static final Map<String, Integer> FIXED_SLOTS = Map.ofEntries(
@@ -141,7 +157,23 @@ public final class EconAttribution {
             Map.entry("pickaxe", "Nâng cấp Cúp (LeDatPickaxe)"),
             Map.entry("theforge", "Rèn đồ (LeDatTheForge)"),
             Map.entry("vylongen", "Máy tạo VyLonGen"),
-            Map.entry("practice", "Practice / FFA")
+            Map.entry("practice", "Practice / FFA"),
+            Map.entry("cosmetics", "Mỹ phẩm (LeDatCosmetics)"),
+            Map.entry("lottery", "Xổ số (LeDatLottery)"),
+            Map.entry("recombobulator", "Nâng bậc (LeDatRecombobulator)"),
+            Map.entry("packmenu", "Gói quà (LeDatPackMenu)"),
+            Map.entry("bundle", "Gói vật phẩm (LeDatBundle)"),
+            Map.entry("runes", "Cổ ngữ (LeDatRunes)"),
+            Map.entry("skyfree_ruby", "Cửa hàng Ruby (SkyFree)"),
+            Map.entry("tindung", "Tín dụng (LeDatTinDung)"),
+            Map.entry("worldboss", "Boss Thế Giới"),
+            Map.entry("timed_mmoitems", "Trang bị MMO có hạn"),
+            Map.entry("mmoitems", "Trang bị MMOItems"),
+            Map.entry("nexo", "Vật phẩm Nexo"),
+            Map.entry("mythicmobs", "Boss MythicMobs"),
+            Map.entry("auraskills", "Kỹ năng AuraSkills"),
+            Map.entry("axvaults", "Kho đồ AxVaults"),
+            Map.entry("crazyenvoys", "Sự kiện Envoy")
     );
 
     private final ConcurrentHashMap<String, PendingHint> pendingHints = new ConcurrentHashMap<>();
@@ -200,8 +232,9 @@ public final class EconAttribution {
 
         String resolvedTag = stackTag;
         String recent = recentMenuLookup != null ? recentMenuLookup.apply(targetLower) : null;
-        if ((resolvedTag == null || resolvedTag.isBlank()) && recent != null && !recent.isBlank()) {
-            resolvedTag = recent;
+        String safeRecent = (recent != null && !recent.isBlank() && !isNonEconContext(recent)) ? recent : null;
+        if ((resolvedTag == null || resolvedTag.isBlank()) && safeRecent != null) {
+            resolvedTag = safeRecent;
         }
         if (resolvedTag == null || resolvedTag.isBlank()) {
             resolvedTag = switch (action) {
@@ -257,12 +290,15 @@ public final class EconAttribution {
             kind = EconFlowKind.EARN_FREE;
         }
 
+        String safeRecent = (recentContext != null && !recentContext.isBlank() && !isNonEconContext(recentContext))
+                ? recentContext
+                : null;
         if (hint != null) {
             chosenTag = hint.sourceKey();
         } else if (stackTag != null && !stackTag.isBlank()) {
             chosenTag = FeatureRegistry.sanitizeKey(stackTag);
-        } else if (recentContext != null && !recentContext.isBlank()) {
-            chosenTag = FeatureRegistry.sanitizeKey(recentContext);
+        } else if (safeRecent != null) {
+            chosenTag = FeatureRegistry.sanitizeKey(safeRecent);
         } else {
             chosenTag = change >= 0 ? "plugin:other_earn" : "plugin:other_spend";
         }
@@ -270,12 +306,12 @@ public final class EconAttribution {
         // Enrich generic zmenu / deluxemenus / kamenu / gui stack frames with exact menu name if open recently
         if (("zmenu".equals(chosenTag) || "deluxemenus".equals(chosenTag)
                 || "kamenu".equals(chosenTag) || "gui".equals(chosenTag))
-                && recentContext != null
-                && (recentContext.startsWith("zmenu:")
-                || recentContext.startsWith("dm:")
-                || recentContext.startsWith("kamenu:")
-                || recentContext.startsWith("gui:"))) {
-            chosenTag = FeatureRegistry.sanitizeKey(recentContext);
+                && safeRecent != null
+                && (safeRecent.startsWith("zmenu:")
+                || safeRecent.startsWith("dm:")
+                || safeRecent.startsWith("kamenu:")
+                || safeRecent.startsWith("gui:"))) {
+            chosenTag = FeatureRegistry.sanitizeKey(safeRecent);
         }
 
         if (kind == EconFlowKind.EARN_FREE && isPaidSource(chosenTag, paidSources)) {
@@ -283,6 +319,24 @@ public final class EconAttribution {
         }
 
         return new ResolvedEcon(chosenTag, defaultDisplayName(chosenTag), kind);
+    }
+
+    public static boolean isNonEconContext(String contextTag) {
+        if (contextTag == null || contextTag.isBlank()) {
+            return true;
+        }
+        String low = contextTag.trim().toLowerCase(Locale.ROOT);
+        return low.startsWith("stalled_")
+                || low.startsWith("world:")
+                || low.startsWith("rp_fail")
+                || low.startsWith("death_loop_")
+                || low.startsWith("kick:")
+                || low.startsWith("bounce_")
+                || low.startsWith("switch:")
+                || low.startsWith("lobby_pick:")
+                || low.startsWith("quit_after")
+                || low.startsWith("onboard_")
+                || low.startsWith("tutorial:");
     }
 
     public static boolean isPaidSource(String cleanKey, Set<String> paidSources) {

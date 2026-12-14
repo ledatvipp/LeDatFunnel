@@ -165,6 +165,9 @@ hooks:
   turtle-koth: true
   turtle-pet: true
   turtle-suite: true
+  mythicmobs: true
+  crazy-envoys: true
+  ledat-ecosystem-extra: true
 
 turtle-tutorial:
   enabled: true

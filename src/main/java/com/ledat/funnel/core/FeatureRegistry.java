@@ -222,7 +222,22 @@ public final class FeatureRegistry {
             Map.entry("turtle_premium_shop", "Cửa hàng đặc biệt (TurtlePremiumShop)"),
             Map.entry("turtle_heritage", "Chuyển giao tài sản (TurtleHeritage)"),
             Map.entry("turtle_booster", "Kích hoạt Booster (TurtleBooster)"),
-            Map.entry("turtle_event", "Tham gia Sự kiện (TurtleEvent)")
+            Map.entry("turtle_event", "Tham gia Sự kiện (TurtleEvent)"),
+            Map.entry("mythic_kill", "Hạ Boss / Quái MythicMobs"),
+            Map.entry("envoy_open", "Nhặt hòm Envoy"),
+            Map.entry("envoy_flare", "Gọi sự kiện Envoy"),
+            Map.entry("cosmetics", "Mở Mỹ phẩm (LeDatCosmetics)"),
+            Map.entry("recombobulator", "Nâng bậc (LeDatRecombobulator)"),
+            Map.entry("lottery", "Xổ số (LeDatLottery)"),
+            Map.entry("packmenu", "Gói quà (LeDatPackMenu)"),
+            Map.entry("bundle", "Gói vật phẩm (LeDatBundle)"),
+            Map.entry("axvaults", "Kho đồ AxVaults"),
+            Map.entry("auraskills", "Kỹ năng AuraSkills"),
+            Map.entry("runes", "Cổ ngữ (LeDatRunes)"),
+            Map.entry("equip:mod:recombobulated", "Trang bị đã Recombobulate"),
+            Map.entry("equip:mod:runed", "Trang bị đã gắn Rune"),
+            Map.entry("equip:mod:upgraded", "Trang bị đã cường hóa"),
+            Map.entry("equip:tool:ledat_pickaxe", "Cúp LeDatPickaxe")
     );
 
     private FeatureRegistry() {

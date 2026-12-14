@@ -3,6 +3,7 @@ package com.ledat.funnel.service;
 import com.ledat.funnel.core.ClientBrandClassifier;
 import com.ledat.funnel.core.Counters;
 import com.ledat.funnel.core.EconAttribution;
+import com.ledat.funnel.core.EquipmentPdcInspector;
 import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.core.FunnelConfig.CompiledConfig;
 import com.ledat.funnel.core.FunnelConfig.WorldHeatRule;
@@ -171,6 +172,9 @@ public final class TrackingService {
         final Map<String, FunnelProgress> sessionFunnels = new LinkedHashMap<>();
         final Map<String, String> sessionAttemptIds = new HashMap<>();
         final Set<String> firedPlaytimeSteps = new HashSet<>();
+        final Set<String> recordedEquipmentThisSession = new HashSet<>();
+        long lastEquipmentScanEpochSec;
+        boolean playerPdcScanned;
         boolean pdcDirty;
 
         SessionState(UUID playerId, String playerNameLower, long joinEpochSec, String joinWorldName, double joinX, double joinZ,
@@ -1369,6 +1373,11 @@ public final class TrackingService {
         if (!session.clientBrandRecorded) {
             recordClientBrandIfNeeded(player);
         }
+        if ((now - session.joinEpochSec) >= 45L
+                && (session.lastEquipmentScanEpochSec == 0L || (now - session.lastEquipmentScanEpochSec) >= 600L)) {
+            session.lastEquipmentScanEpochSec = now;
+            inspectAndRecordEquipment(player, session);
+        }
         recordActiveMinutesIfDue(cfg, session, today, now, false);
         if (session.pdcDirty) {
             flushPdc(player, session, false, now);
@@ -1379,6 +1388,26 @@ public final class TrackingService {
         }
         if (cfg.heatmapEnabled()) {
             recordHeatPoint(player.getLocation(), today, HeatLayer.PRESENCE, true, spawnCache);
+        }
+    }
+
+    private void inspectAndRecordEquipment(Player player, SessionState session) {
+        EquipmentPdcInspector.EquipmentSnapshot snap = EquipmentPdcInspector.inspectPlayerEquipment(player);
+        for (EquipmentPdcInspector.InspectedGear gear : snap.gears()) {
+            if (session.recordedEquipmentThisSession.add(gear.key())) {
+                recordFeature(player, gear.key(), FeatureKind.ADOPTION, gear.displayName());
+            }
+        }
+        for (EquipmentPdcInspector.InspectedGear mod : snap.modifiers()) {
+            if (session.recordedEquipmentThisSession.add(mod.key())) {
+                recordFeature(player, mod.key(), FeatureKind.ADOPTION, mod.displayName());
+            }
+        }
+        if (!session.playerPdcScanned) {
+            session.playerPdcScanned = true;
+            for (EquipmentPdcInspector.InspectedGear pdcSig : EquipmentPdcInspector.inspectPlayerPdcSignals(player)) {
+                recordFeature(player, pdcSig.key(), FeatureKind.ADOPTION, pdcSig.displayName());
+            }
         }
     }
 
@@ -1536,7 +1565,8 @@ public final class TrackingService {
         if (sw != null) {
             recordClusterSelection(
                     player, session, cleanType, cleanMenu, sw.resolvedTargetKey(), sw.resolvedLabel(), true, true);
-        } else if ((isSelector || (isLobbyEnvironment(config) && !isNonSelectorMenuName(cleanMenu)))
+        } else if (isLobbyEnvironment(config)
+                && (isSelector || !isNonSelectorMenuName(cleanMenu))
                 && match == null
                 && !cleanItem.isBlank()
                 && !isUiChromeItem(cleanItem)) {
@@ -1577,7 +1607,8 @@ public final class TrackingService {
         if (sw != null) {
             recordClusterSelection(
                     player, session, "gui", titleSlug, sw.resolvedTargetKey(), sw.resolvedLabel(), true, true);
-        } else if ((isSelector || (isLobbyEnvironment(config) && !isNonSelectorMenuName(titleSlug)))
+        } else if (isLobbyEnvironment(config)
+                && (isSelector || !isNonSelectorMenuName(titleSlug))
                 && !cleanItem.isBlank()
                 && !isUiChromeItem(cleanItem)) {
             String target = MenuEconCatalog.inferClusterSlug(cleanItem, titleSlug);

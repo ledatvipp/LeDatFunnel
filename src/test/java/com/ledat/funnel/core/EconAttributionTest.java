@@ -91,5 +91,20 @@ class EconAttributionTest {
         assertEquals(EconFlowKind.SPEND, kaSpend.kind());
         assertEquals("kamenu:vip_upgrade", kaSpend.sourceKey());
         assertEquals("[KAMenu] vip_upgrade", kaSpend.displayName());
+
+        // Technical friction/stall/world contexts must never pollute economy sources
+        assertEquals("cosmetics",
+                EconAttribution.classifyStackClass("org.ledat.plugin.cosmetic.gui.PurchaseHelper"));
+        assertEquals("lottery",
+                EconAttribution.classifyStackClass("org.sieunhanngao.leDatLottery.engine.TicketService"));
+        assertEquals("recombobulator",
+                EconAttribution.classifyStackClass("vn.ledat.recombobulator.listener.UxGuiListener"));
+
+        attr.recordCommandHint("p give Steve 10", null, player -> "stalled_ssb2_island_b1", now);
+        ResolvedEcon safeCmd = attr.resolve("steve", 10, "OFFSET", null, "world:superiorworld", PAID, now + 10);
+        assertEquals("console:p_give", safeCmd.sourceKey());
+
+        ResolvedEcon safeFallback = attr.resolve("steve", 25, "OFFSET", null, "world:superiorworld", PAID, now + 100);
+        assertEquals("plugin:other_earn", safeFallback.sourceKey());
     }
 }

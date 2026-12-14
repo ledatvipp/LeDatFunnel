@@ -374,14 +374,14 @@ public final class FunnelRepository {
                     st.execute("CREATE INDEX IF NOT EXISTS idx_" + tPlayerSnap + "_name ON " + tPlayerSnap + " (player_name)");
                 } else {
                     st.execute("CREATE TABLE IF NOT EXISTS " + tDict + " ("
-                            + "id SMALLINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,"
+                            + "id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,"
                             + "kind TINYINT UNSIGNED NOT NULL,"
                             + "name VARCHAR(96) NOT NULL,"
                             + "flags SMALLINT UNSIGNED NOT NULL DEFAULT 0,"
                             + "meta VARCHAR(2048) NOT NULL DEFAULT '',"
                             + "UNIQUE KEY uk_kind_name (kind, name))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tFunnelDay + " ("
-                            + "funnel_id SMALLINT UNSIGNED NOT NULL,"
+                            + "funnel_id INT UNSIGNED NOT NULL,"
                             + "day MEDIUMINT UNSIGNED NOT NULL,"
                             + "step TINYINT UNSIGNED NOT NULL,"
                             + "reached INT UNSIGNED NOT NULL DEFAULT 0,"
@@ -394,7 +394,7 @@ public final class FunnelRepository {
                             + "skipped_here INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (funnel_id, day, step))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tCohortDay + " ("
-                            + "server_id SMALLINT UNSIGNED NOT NULL,"
+                            + "server_id INT UNSIGNED NOT NULL,"
                             + "day MEDIUMINT UNSIGNED NOT NULL,"
                             + "new_players INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "d1_returned INT UNSIGNED NOT NULL DEFAULT 0,"
@@ -408,7 +408,7 @@ public final class FunnelRepository {
                             + "m5_early_death INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (server_id, day))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tQuitDay + " ("
-                            + "server_id SMALLINT UNSIGNED NOT NULL,"
+                            + "server_id INT UNSIGNED NOT NULL,"
                             + "day MEDIUMINT UNSIGNED NOT NULL,"
                             + "segment TINYINT UNSIGNED NOT NULL,"
                             + "dur_bucket TINYINT UNSIGNED NOT NULL,"
@@ -416,7 +416,7 @@ public final class FunnelRepository {
                             + "quits INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (server_id, day, segment, dur_bucket, reason))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tHeat + " ("
-                            + "world_id SMALLINT UNSIGNED NOT NULL,"
+                            + "world_id INT UNSIGNED NOT NULL,"
                             + "day MEDIUMINT UNSIGNED NOT NULL,"
                             + "kind TINYINT UNSIGNED NOT NULL,"
                             + "cx SMALLINT NOT NULL,"
@@ -424,17 +424,17 @@ public final class FunnelRepository {
                             + "hits INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (world_id, day, kind, cx, cz))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tFeatureDay + " ("
-                            + "server_id SMALLINT UNSIGNED NOT NULL,"
+                            + "server_id INT UNSIGNED NOT NULL,"
                             + "day MEDIUMINT UNSIGNED NOT NULL,"
-                            + "feature_id SMALLINT UNSIGNED NOT NULL,"
+                            + "feature_id INT UNSIGNED NOT NULL,"
                             + "segment TINYINT UNSIGNED NOT NULL,"
                             + "uses INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "unique_users INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (server_id, day, feature_id, segment))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tEconDay + " ("
-                            + "server_id SMALLINT UNSIGNED NOT NULL,"
+                            + "server_id INT UNSIGNED NOT NULL,"
                             + "day MEDIUMINT UNSIGNED NOT NULL,"
-                            + "source_id SMALLINT UNSIGNED NOT NULL,"
+                            + "source_id INT UNSIGNED NOT NULL,"
                             + "segment TINYINT UNSIGNED NOT NULL,"
                             + "tx_count INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "unique_users INT UNSIGNED NOT NULL DEFAULT 0,"
@@ -442,7 +442,7 @@ public final class FunnelRepository {
                             + "max_tx INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (server_id, day, source_id, segment))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tSegmentDay + " ("
-                            + "server_id SMALLINT UNSIGNED NOT NULL,"
+                            + "server_id INT UNSIGNED NOT NULL,"
                             + "day MEDIUMINT UNSIGNED NOT NULL,"
                             + "dim TINYINT UNSIGNED NOT NULL,"
                             + "bucket TINYINT UNSIGNED NOT NULL,"
@@ -456,7 +456,7 @@ public final class FunnelRepository {
                             + "payers INT UNSIGNED NOT NULL DEFAULT 0,"
                             + "PRIMARY KEY (server_id, day, dim, bucket))");
                     st.execute("CREATE TABLE IF NOT EXISTS " + tPlayerSnap + " ("
-                            + "server_id SMALLINT UNSIGNED NOT NULL,"
+                            + "server_id INT UNSIGNED NOT NULL,"
                             + "player_uuid VARCHAR(36) NOT NULL,"
                             + "player_name VARCHAR(32) NOT NULL,"
                             + "first_day INT NOT NULL DEFAULT 0,"
@@ -486,8 +486,40 @@ public final class FunnelRepository {
                 ensureColumn(conn, st, sqlite, tFunnelDay, "skipped_here", intCol);
                 ensureColumn(conn, st, sqlite, tCohortDay, "d14_returned", intCol);
                 ensureColumn(conn, st, sqlite, tCohortDay, "d30_returned", intCol);
+                if (!sqlite) {
+                    ensureIntUnsignedColumns(conn, st);
+                }
             }
         });
+    }
+
+    private void ensureIntUnsignedColumns(Connection conn, Statement st) throws SQLException {
+        String[][] targets = {
+                { tDict, "id", "INT UNSIGNED NOT NULL AUTO_INCREMENT" },
+                { tFunnelDay, "funnel_id", "INT UNSIGNED NOT NULL" },
+                { tCohortDay, "server_id", "INT UNSIGNED NOT NULL" },
+                { tQuitDay, "server_id", "INT UNSIGNED NOT NULL" },
+                { tHeat, "world_id", "INT UNSIGNED NOT NULL" },
+                { tFeatureDay, "server_id", "INT UNSIGNED NOT NULL" },
+                { tFeatureDay, "feature_id", "INT UNSIGNED NOT NULL" },
+                { tEconDay, "server_id", "INT UNSIGNED NOT NULL" },
+                { tEconDay, "source_id", "INT UNSIGNED NOT NULL" },
+                { tSegmentDay, "server_id", "INT UNSIGNED NOT NULL" },
+                { tPlayerSnap, "server_id", "INT UNSIGNED NOT NULL" }
+        };
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT DATA_TYPE FROM information_schema.COLUMNS "
+                        + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?")) {
+            for (String[] target : targets) {
+                ps.setString(1, target[0]);
+                ps.setString(2, target[1]);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && "smallint".equalsIgnoreCase(rs.getString(1))) {
+                        st.execute("ALTER TABLE " + target[0] + " MODIFY COLUMN " + target[1] + " " + target[2]);
+                    }
+                }
+            }
+        }
     }
 
     private static void ensureColumn(
@@ -529,6 +561,31 @@ public final class FunnelRepository {
         String safeMeta = truncate(meta, 2048);
         String safeName = truncate(name, 96);
         return database.query("funnel-upsert-dict", conn -> {
+            // Select first so existing unchanged entries burn zero writes and zero AUTO_INCREMENT IDs on MySQL/MariaDB.
+            try (PreparedStatement sel = conn.prepareStatement(
+                    "SELECT id, flags, meta FROM " + tDict + " WHERE kind = ? AND name = ?")) {
+                sel.setInt(1, kind);
+                sel.setString(2, safeName);
+                try (ResultSet rs = sel.executeQuery()) {
+                    if (rs.next()) {
+                        int existingId = rs.getInt("id");
+                        int existingFlags = rs.getInt("flags");
+                        String existingMeta = rs.getString("meta");
+                        if (existingFlags == flags && safeMeta.equals(existingMeta)) {
+                            return new DictEntry(existingId, kind, safeName, existingFlags, existingMeta);
+                        }
+                        try (PreparedStatement upd = conn.prepareStatement(
+                                "UPDATE " + tDict + " SET flags = ?, meta = ? WHERE id = ?")) {
+                            upd.setInt(1, flags);
+                            upd.setString(2, safeMeta);
+                            upd.setInt(3, existingId);
+                            upd.executeUpdate();
+                        }
+                        return new DictEntry(existingId, kind, safeName, flags, safeMeta);
+                    }
+                }
+            }
+
             String upsertSql = sqlite
                     ? "INSERT INTO " + tDict + " (kind, name, flags, meta) VALUES (?, ?, ?, ?) "
                     + "ON CONFLICT(kind, name) DO UPDATE SET flags = excluded.flags, meta = excluded.meta"
