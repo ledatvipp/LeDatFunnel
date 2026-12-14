@@ -245,9 +245,14 @@ public final class FlushService {
             if (!serverIds.containsKey(k.serverId())) {
                 pending.add(ensureDict(FunnelRepository.KIND_SERVER, k.serverId(), 0, ""));
             }
+            String label = tracking.featureDisplayName(k.featureFullName());
             if (!featureIds.containsKey(k.featureFullName())) {
-                String label = tracking.featureDisplayName(k.featureFullName());
                 pending.add(ensureDict(FunnelRepository.KIND_FEATURE, k.featureFullName(), k.kind(), label));
+            } else if (label.startsWith("{")) {
+                DictEntry cached = dictCache.get(FunnelRepository.KIND_FEATURE + ":" + k.featureFullName());
+                if (cached != null && (cached.meta() == null || !cached.meta().startsWith("{"))) {
+                    pending.add(ensureDict(FunnelRepository.KIND_FEATURE, k.featureFullName(), k.kind(), label));
+                }
             }
         }
         for (Counters.EconDayKey k : snapshot.econs().keySet()) {

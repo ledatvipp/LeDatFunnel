@@ -4,6 +4,7 @@ import com.ledat.funnel.core.EquipmentPdcInspector.EquipmentSnapshot;
 import com.ledat.funnel.core.EquipmentPdcInspector.InspectedGear;
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -65,5 +66,47 @@ class EquipmentPdcInspectorTest {
         assertEquals(2, pdcSignals.size());
         assertEquals("pdc_active:ledatpickaxe", pdcSignals.get(0).key());
         assertEquals("pdc_active:mmoitems", pdcSignals.get(1).key());
+    }
+
+    @Test
+    void buildsRichEquipmentJsonWithinDictLimitAndBucketsPlayerProgression() {
+        List<String> longLore = java.util.stream.IntStream.range(1, 25)
+                .mapToObj(i -> "&#FBBF24Dòng lore #" + i + ": &7Tăng sát thương chí mạng và hiệu ứng đặc biệt " + "x".repeat(45))
+                .toList();
+        EquipmentSnapshot rich = EquipmentPdcInspector.inspectRawItem(
+                "NETHERITE_SWORD",
+                "Kiếm Huyết Long",
+                "&#FF5555&l[Thần Thoại] Kiếm Huyết Long",
+                longLore,
+                List.of("Sharpness V", "Mending", "Unbreaking III"),
+                1042,
+                List.of("mmoitems:mmoitems_item_id", "recombobulator:recomb", "ledatrunes:rune_id"),
+                Map.of("mmoitems:mmoitems_item_id", "HUYET_LONG_SWORD"),
+                "weapon"
+        );
+        assertEquals(1, rich.gears().size());
+        String json = rich.gears().get(0).dictMeta();
+        assertTrue(json.startsWith("{"));
+        assertTrue(json.length() <= 1850);
+        assertTrue(json.contains("\"m\":\"NETHERITE_SWORD\""));
+        assertTrue(json.contains("\"cmd\":1042"));
+        assertTrue(json.contains("\"s\":\"mmoitems\""));
+        assertTrue(json.contains("\"id\":\"HUYET_LONG_SWORD\""));
+        assertTrue(json.contains("\"Sharpness V\""));
+        assertTrue(json.contains("\"recombobulated\""));
+        assertTrue(json.contains("\"l\":["));
+
+        Map<String, Object> pdcEntries = new LinkedHashMap<>();
+        pdcEntries.put("ledatpickaxe:pickaxe_level", 35);
+        pdcEntries.put("tutien:canh_gioi", 5);
+        pdcEntries.put("bukkit:ignore_me", 99);
+        pdcEntries.put("ledatquests:daily_count", 10);
+
+        List<InspectedGear> signals = EquipmentPdcInspector.inspectPlayerPdcEntries(pdcEntries);
+        assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_active:ledatpickaxe")));
+        assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_prog:ledatpickaxe:lv_25_49")));
+        assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_active:tutien")));
+        assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_prog:tutien:tier_4_6")));
+        assertTrue(signals.stream().noneMatch(s -> s.key().contains("bukkit")));
     }
 }

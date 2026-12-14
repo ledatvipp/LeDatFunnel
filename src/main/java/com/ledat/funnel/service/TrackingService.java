@@ -1042,9 +1042,15 @@ public final class TrackingService {
         String label = (displayName != null && !displayName.isBlank())
                 ? displayName.trim()
                 : FeatureRegistry.defaultDisplayName(cleanKey);
-        if (featureDisplayNames.size() < 512) {
-            featureDisplayNames.putIfAbsent(fullFeatureName, label);
-        }
+        featureDisplayNames.compute(fullFeatureName, (k, existing) -> {
+            if (existing == null || existing.isBlank()) {
+                return featureDisplayNames.size() < 1024 ? label : existing;
+            }
+            if (!existing.startsWith("{") && label.startsWith("{")) {
+                return label;
+            }
+            return existing;
+        });
 
         long now = Instant.now().getEpochSecond();
         int today = RetentionMath.day(now, cfg.timezone());
@@ -1395,18 +1401,18 @@ public final class TrackingService {
         EquipmentPdcInspector.EquipmentSnapshot snap = EquipmentPdcInspector.inspectPlayerEquipment(player);
         for (EquipmentPdcInspector.InspectedGear gear : snap.gears()) {
             if (session.recordedEquipmentThisSession.add(gear.key())) {
-                recordFeature(player, gear.key(), FeatureKind.ADOPTION, gear.displayName());
+                recordFeature(player, gear.key(), FeatureKind.ADOPTION, gear.dictMeta());
             }
         }
         for (EquipmentPdcInspector.InspectedGear mod : snap.modifiers()) {
             if (session.recordedEquipmentThisSession.add(mod.key())) {
-                recordFeature(player, mod.key(), FeatureKind.ADOPTION, mod.displayName());
+                recordFeature(player, mod.key(), FeatureKind.ADOPTION, mod.dictMeta());
             }
         }
         if (!session.playerPdcScanned) {
             session.playerPdcScanned = true;
             for (EquipmentPdcInspector.InspectedGear pdcSig : EquipmentPdcInspector.inspectPlayerPdcSignals(player)) {
-                recordFeature(player, pdcSig.key(), FeatureKind.ADOPTION, pdcSig.displayName());
+                recordFeature(player, pdcSig.key(), FeatureKind.ADOPTION, pdcSig.dictMeta());
             }
         }
     }

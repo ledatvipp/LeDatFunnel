@@ -1,17 +1,22 @@
 package com.ledat.funnel.core;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -20,12 +25,32 @@ import java.util.Set;
 
 /**
  * Pure, zero-dependency Paper PDC inspector that identifies equipped gear tiers,
- * custom MMO/Nexo/LeDat items, item modifiers (Recombobulator/Runes/Upgrades),
- * and active gameplay PDC namespaces on a {@link Player} without touching TPS.
+ * custom MMO/Nexo/LeDat items, full item lore/enchants metadata (for realistic Web UI),
+ * item modifiers (Recombobulator/Runes/Upgrades/Soulbound/Starred),
+ * and active gameplay progression PDC signals on a {@link Player} without touching TPS.
  */
 public final class EquipmentPdcInspector {
 
-    public record InspectedGear(String key, String displayName) {
+    private static final int MAX_META_JSON_LEN = 1850;
+    private static final int MAX_LORE_LINES = 14;
+    private static final int MAX_LORE_LINE_LEN = 110;
+    private static final int MAX_ENCHANTS = 8;
+    private static final int MAX_PDC_PROG_SIGNALS = 6;
+
+    private static final LegacyComponentSerializer AMPERSAND_HEX_SERIALIZER =
+            LegacyComponentSerializer.builder()
+                    .character('&')
+                    .hexColors()
+                    .build();
+
+    public record InspectedGear(String key, String displayName, String metaJson) {
+        public InspectedGear(String key, String displayName) {
+            this(key, displayName, "");
+        }
+
+        public String dictMeta() {
+            return (metaJson != null && !metaJson.isBlank()) ? metaJson : displayName;
+        }
     }
 
     public record EquipmentSnapshot(List<InspectedGear> gears, List<InspectedGear> modifiers) {
@@ -39,36 +64,64 @@ public final class EquipmentPdcInspector {
             "recombobulator",
             "ledatrecombobulator",
             "mmoitems",
+            "mmocore",
             "auraskills",
             "tutien",
             "tutien_core",
             "tutiencore",
             "ledatrunes",
-            "ledatbattlepass"
+            "ledatbattlepass",
+            "ledatpets",
+            "ledatminion",
+            "ledatrng",
+            "ledatclans",
+            "ledatdungeon",
+            "pyrofishingpro",
+            "bentobox",
+            "superiorskyblock2",
+            "towny",
+            "factions",
+            "slimefun",
+            "nexo",
+            "itemsadder"
     );
 
     private static final Map<String, String> PLAYER_PDC_LABELS = Map.ofEntries(
-            Map.entry("ledatpickaxe", "PDC: Tiến trình Cúp LeDatPickaxe"),
-            Map.entry("ledatquests", "PDC: Tiến trình Nhiệm vụ (LeDatQuests)"),
-            Map.entry("ledatstages", "PDC: Tiến trình Ải (LeDatStages)"),
-            Map.entry("ledatcosmetics", "PDC: Bộ sưu tập Mỹ phẩm"),
-            Map.entry("recombobulator", "PDC: Hệ thống Recombobulator"),
-            Map.entry("ledatrecombobulator", "PDC: Hệ thống Recombobulator"),
-            Map.entry("mmoitems", "PDC: Dữ liệu MMOItems"),
-            Map.entry("auraskills", "PDC: Chỉ số AuraSkills"),
-            Map.entry("tutien", "PDC: Cảnh giới Tu Tiên"),
-            Map.entry("tutien_core", "PDC: Cảnh giới Tu Tiên"),
-            Map.entry("tutiencore", "PDC: Cảnh giới Tu Tiên"),
-            Map.entry("ledatrunes", "PDC: Cổ ngữ LeDatRunes"),
-            Map.entry("ledatbattlepass", "PDC: Dữ liệu BattlePass")
+            Map.entry("ledatpickaxe", "Tiến trình Cúp LeDatPickaxe"),
+            Map.entry("ledatquests", "Tiến trình Nhiệm vụ (LeDatQuests)"),
+            Map.entry("ledatstages", "Tiến trình Ải (LeDatStages)"),
+            Map.entry("ledatcosmetics", "Bộ sưu tập Mỹ phẩm"),
+            Map.entry("recombobulator", "Hệ thống Recombobulator"),
+            Map.entry("ledatrecombobulator", "Hệ thống Recombobulator"),
+            Map.entry("mmoitems", "Dữ liệu MMOItems"),
+            Map.entry("mmocore", "Cấp độ MMOCore"),
+            Map.entry("auraskills", "Chỉ số AuraSkills"),
+            Map.entry("tutien", "Cảnh giới Tu Tiên"),
+            Map.entry("tutien_core", "Cảnh giới Tu Tiên"),
+            Map.entry("tutiencore", "Cảnh giới Tu Tiên"),
+            Map.entry("ledatrunes", "Cổ ngữ LeDatRunes"),
+            Map.entry("ledatbattlepass", "Sổ Sứ Mệnh BattlePass"),
+            Map.entry("ledatpets", "Hệ thống Thú cưng (LeDatPets)"),
+            Map.entry("ledatminion", "Hệ thống Đệ tử (LeDatMinion)"),
+            Map.entry("ledatrng", "Vận may LeDatRNG"),
+            Map.entry("ledatclans", "Bang hội LeDatClans"),
+            Map.entry("ledatdungeon", "Phó bản LeDatDungeon"),
+            Map.entry("pyrofishingpro", "Nghề Câu cá PyroFishingPro"),
+            Map.entry("bentobox", "Đảo SkyBlock (BentoBox)"),
+            Map.entry("superiorskyblock2", "Đảo SkyBlock (Superior)"),
+            Map.entry("towny", "Quốc gia Towny"),
+            Map.entry("factions", "Bang hội Factions"),
+            Map.entry("slimefun", "Công nghệ Slimefun"),
+            Map.entry("nexo", "Tài nguyên Nexo"),
+            Map.entry("itemsadder", "Tài nguyên ItemsAdder")
     );
 
     private EquipmentPdcInspector() {
     }
 
     /**
-     * Inspects a player's currently equipped armor (4 slots), main hand, and off-hand.
-     * Results are deduplicated by canonical key (e.g. 4 pieces of Diamond Armor emit 1 entry).
+     * Inspects a player's currently equipped armor (4 slots), main hand, off-hand,
+     * plus a lightweight hotbar fallback (max 1 primary weapon/pickaxe if main hand had none).
      */
     public static EquipmentSnapshot inspectPlayerEquipment(Player player) {
         if (player == null) {
@@ -87,53 +140,189 @@ public final class EquipmentPdcInspector {
                 collectFromItem(piece, "armor", gears, modifiers);
             }
         }
+        int gearsBeforeMainHand = gears.size();
         collectFromItem(eq.getItemInMainHand(), "weapon", gears, modifiers);
+        boolean foundWeaponInMainHand = gears.size() > gearsBeforeMainHand;
+
         collectFromItem(eq.getItemInOffHand(), "offhand", gears, modifiers);
+
+        if (!foundWeaponInMainHand) {
+            PlayerInventory inv = player.getInventory();
+            for (int slot = 0; slot < 9; slot++) {
+                ItemStack hotbarItem = inv.getItem(slot);
+                if (hotbarItem == null || hotbarItem.getType().isAir()) {
+                    continue;
+                }
+                String matName = hotbarItem.getType().name();
+                if (!hotbarItem.hasItemMeta() && !isTrackedWeaponOrTool(matName)) {
+                    continue;
+                }
+                int before = gears.size();
+                collectFromItem(hotbarItem, "weapon", gears, modifiers);
+                if (gears.size() > before) {
+                    break;
+                }
+            }
+        }
 
         return new EquipmentSnapshot(List.copyOf(gears.values()), List.copyOf(modifiers.values()));
     }
 
     /**
-     * Scans the player's root {@link PersistentDataContainer} keys to detect active progression systems.
+     * Scans the player's root {@link PersistentDataContainer} keys to detect active progression systems
+     * and bucketed numeric progression tiers (1 scan per session on the entity thread).
      */
     public static List<InspectedGear> inspectPlayerPdcSignals(Player player) {
         if (player == null) {
             return List.of();
         }
-        Set<NamespacedKey> keys = player.getPersistentDataContainer().getKeys();
+        PersistentDataContainer pdc = player.getPersistentDataContainer();
+        Set<NamespacedKey> keys = pdc.getKeys();
         if (keys.isEmpty()) {
             return List.of();
         }
-        List<String> namespaces = new ArrayList<>(keys.size());
+        Map<String, Object> entries = new LinkedHashMap<>(keys.size());
         for (NamespacedKey k : keys) {
-            namespaces.add(k.getNamespace());
+            String ns = k.getNamespace().toLowerCase(Locale.ROOT);
+            if (!PLAYER_PDC_NAMESPACES.contains(ns)) {
+                continue;
+            }
+            String fullKey = ns + ":" + k.getKey().toLowerCase(Locale.ROOT);
+            Object val = null;
+            if (isProgressionKeyName(k.getKey())) {
+                val = readNumericPdcValue(pdc, k);
+            }
+            entries.put(fullKey, val != null ? val : Boolean.TRUE);
         }
-        return inspectPlayerPdcNamespaces(namespaces);
+        return inspectPlayerPdcEntries(entries);
     }
 
     /**
-     * Pure testable version of {@link #inspectPlayerPdcSignals(Player)}.
+     * Pure testable version of {@link #inspectPlayerPdcSignals(Player)} operating on namespaces only.
      */
     public static List<InspectedGear> inspectPlayerPdcNamespaces(Collection<String> namespaces) {
         if (namespaces == null || namespaces.isEmpty()) {
             return List.of();
         }
+        Map<String, Object> map = new LinkedHashMap<>(namespaces.size());
+        for (String ns : namespaces) {
+            if (ns != null && !ns.isBlank()) {
+                map.putIfAbsent(ns.trim().toLowerCase(Locale.ROOT) + ":active", Boolean.TRUE);
+            }
+        }
+        return inspectPlayerPdcEntries(map);
+    }
+
+    /**
+     * Pure testable PDC entry analyzer: emits both active system markers ({@code pdc_active:*})
+     * and bounded numeric tier buckets ({@code pdc_prog:*}) for level/stage/realm/rebirth keys.
+     */
+    public static List<InspectedGear> inspectPlayerPdcEntries(Map<String, Object> pdcEntries) {
+        if (pdcEntries == null || pdcEntries.isEmpty()) {
+            return List.of();
+        }
         Map<String, InspectedGear> out = new LinkedHashMap<>();
-        for (String rawNs : namespaces) {
-            if (rawNs == null || rawNs.isBlank()) {
+        int progCount = 0;
+
+        for (Map.Entry<String, Object> entry : pdcEntries.entrySet()) {
+            String rawFull = entry.getKey();
+            if (rawFull == null || rawFull.isBlank()) {
                 continue;
             }
-            String ns = rawNs.trim().toLowerCase(Locale.ROOT);
+            int colon = rawFull.indexOf(':');
+            String ns = (colon > 0 ? rawFull.substring(0, colon) : rawFull).trim().toLowerCase(Locale.ROOT);
+            String keyPart = (colon > 0 && colon + 1 < rawFull.length() ? rawFull.substring(colon + 1) : "")
+                    .trim().toLowerCase(Locale.ROOT);
             if (!PLAYER_PDC_NAMESPACES.contains(ns)) {
                 continue;
             }
-            String canonNs = "ledatrecombobulator".equals(ns) ? "recombobulator"
-                    : ("tutien_core".equals(ns) || "tutiencore".equals(ns)) ? "tutien" : ns;
-            String featKey = FeatureRegistry.sanitizeKey("pdc_active:" + canonNs);
-            String label = PLAYER_PDC_LABELS.getOrDefault(ns, "PDC: " + canonNs);
-            out.putIfAbsent(featKey, new InspectedGear(featKey, label));
+            String canonNs = canonicalNamespace(ns);
+            String baseLabel = PLAYER_PDC_LABELS.getOrDefault(ns, canonNs);
+
+            String activeKey = FeatureRegistry.sanitizeKey("pdc_active:" + canonNs);
+            out.putIfAbsent(activeKey, new InspectedGear(activeKey, "PDC: " + baseLabel));
+
+            if (progCount < MAX_PDC_PROG_SIGNALS && entry.getValue() instanceof Number num && isProgressionKeyName(keyPart)) {
+                long v = num.longValue();
+                if (v > 0L && v < 1_000_000_000L) {
+                    String[] bucket = classifyProgressionBucket(keyPart, v);
+                    String progKey = FeatureRegistry.sanitizeKey("pdc_prog:" + canonNs + ":" + bucket[0]);
+                    if (!out.containsKey(progKey)) {
+                        out.put(progKey, new InspectedGear(progKey, baseLabel + ": " + bucket[1]));
+                        progCount++;
+                    }
+                }
+            }
         }
         return List.copyOf(out.values());
+    }
+
+    private static String canonicalNamespace(String ns) {
+        if ("ledatrecombobulator".equals(ns)) {
+            return "recombobulator";
+        }
+        if ("tutien_core".equals(ns) || "tutiencore".equals(ns)) {
+            return "tutien";
+        }
+        return ns;
+    }
+
+    private static boolean isProgressionKeyName(String keyName) {
+        if (keyName == null || keyName.isBlank()) {
+            return false;
+        }
+        String k = keyName.toLowerCase(Locale.ROOT);
+        return k.contains("level")
+                || k.contains("lvl")
+                || k.contains("stage")
+                || k.contains("tier")
+                || k.contains("rebirth")
+                || k.contains("prestige")
+                || k.contains("realm")
+                || k.contains("canh_gioi")
+                || k.contains("canhgioi")
+                || k.contains("rank")
+                || k.contains("floor")
+                || k.contains("wave")
+                || k.contains("streak");
+    }
+
+    private static Number readNumericPdcValue(PersistentDataContainer pdc, NamespacedKey nk) {
+        if (pdc.has(nk, PersistentDataType.INTEGER)) {
+            return pdc.get(nk, PersistentDataType.INTEGER);
+        }
+        if (pdc.has(nk, PersistentDataType.LONG)) {
+            return pdc.get(nk, PersistentDataType.LONG);
+        }
+        if (pdc.has(nk, PersistentDataType.SHORT)) {
+            return pdc.get(nk, PersistentDataType.SHORT);
+        }
+        if (pdc.has(nk, PersistentDataType.DOUBLE)) {
+            Double d = pdc.get(nk, PersistentDataType.DOUBLE);
+            return d != null && Double.isFinite(d) ? Math.round(d) : null;
+        }
+        return null;
+    }
+
+    private static String[] classifyProgressionBucket(String keyLower, long value) {
+        boolean tierStyle = keyLower.contains("stage")
+                || keyLower.contains("tier")
+                || keyLower.contains("rebirth")
+                || keyLower.contains("prestige")
+                || keyLower.contains("realm")
+                || keyLower.contains("canh_gioi")
+                || keyLower.contains("canhgioi");
+        if (tierStyle) {
+            if (value <= 3L) return new String[]{"tier_1_3", "Bậc 1–3"};
+            if (value <= 6L) return new String[]{"tier_4_6", "Bậc 4–6"};
+            if (value <= 10L) return new String[]{"tier_7_10", "Bậc 7–10"};
+            return new String[]{"tier_11p", "Bậc 11+"};
+        }
+        if (value <= 9L) return new String[]{"lv_1_9", "Cấp 1–9"};
+        if (value <= 24L) return new String[]{"lv_10_24", "Cấp 10–24"};
+        if (value <= 49L) return new String[]{"lv_25_49", "Cấp 25–49"};
+        if (value <= 99L) return new String[]{"lv_50_99", "Cấp 50–99"};
+        return new String[]{"lv_100p", "Cấp 100+"};
     }
 
     private static void collectFromItem(
@@ -149,16 +338,46 @@ public final class EquipmentPdcInspector {
         if (mat == null || mat.isAir()) {
             return;
         }
-        String displayName = "";
+        String plainName = "";
+        String legacyColoredName = "";
+        List<String> loreLines = List.of();
+        List<String> enchants = List.of();
+        int customModelData = 0;
         List<String> keyStrings = List.of();
         Map<String, String> pdcStrings = Map.of();
 
         if (item.hasItemMeta()) {
             ItemMeta meta = item.getItemMeta();
             if (meta != null) {
-                if (meta.hasDisplayName() && meta.displayName() != null) {
-                    displayName = PlainTextComponentSerializer.plainText().serialize(meta.displayName());
+                Component dnComp = meta.displayName();
+                if (meta.hasDisplayName() && dnComp != null) {
+                    plainName = PlainTextComponentSerializer.plainText().serialize(dnComp);
+                    legacyColoredName = truncateLabel(serializeLegacyColored(dnComp), 140);
                 }
+                List<Component> loreComps = meta.lore();
+                if (meta.hasLore() && loreComps != null && !loreComps.isEmpty()) {
+                    int cap = Math.min(MAX_LORE_LINES, loreComps.size());
+                    List<String> extracted = new ArrayList<>(cap);
+                    for (int i = 0; i < cap; i++) {
+                        Component lc = loreComps.get(i);
+                        if (lc == null) {
+                            continue;
+                        }
+                        String line = serializeLegacyColored(lc).trim();
+                        if (line.length() > MAX_LORE_LINE_LEN) {
+                            line = line.substring(0, MAX_LORE_LINE_LEN).trim();
+                        }
+                        extracted.add(line);
+                    }
+                    loreLines = extracted;
+                }
+                customModelData = readCustomModelData(meta);
+
+                Map<Enchantment, Integer> enchMap = meta.getEnchants();
+                if (enchMap != null && !enchMap.isEmpty()) {
+                    enchants = formatEnchants(enchMap);
+                }
+
                 PersistentDataContainer pdc = meta.getPersistentDataContainer();
                 Set<NamespacedKey> keys = pdc.getKeys();
                 if (!keys.isEmpty()) {
@@ -179,30 +398,150 @@ public final class EquipmentPdcInspector {
                 }
             }
         }
+        if (enchants.isEmpty() && !item.getEnchantments().isEmpty()) {
+            enchants = formatEnchants(item.getEnchantments());
+        }
 
-        EquipmentSnapshot snap = inspectRawItem(mat.name(), displayName, keyStrings, pdcStrings, slotGroup);
+        EquipmentSnapshot snap = inspectRawItem(
+                mat.name(),
+                plainName,
+                legacyColoredName,
+                loreLines,
+                enchants,
+                customModelData,
+                keyStrings,
+                pdcStrings,
+                slotGroup
+        );
         for (InspectedGear g : snap.gears()) {
-            gears.putIfAbsent(g.key(), g);
+            gears.merge(g.key(), g, EquipmentPdcInspector::preferRicherGear);
         }
         for (InspectedGear m : snap.modifiers()) {
             modifiers.putIfAbsent(m.key(), m);
         }
     }
 
+    private static InspectedGear preferRicherGear(InspectedGear existing, InspectedGear incoming) {
+        if (existing == null) {
+            return incoming;
+        }
+        if (incoming == null) {
+            return existing;
+        }
+        String em = existing.metaJson() == null ? "" : existing.metaJson();
+        String im = incoming.metaJson() == null ? "" : incoming.metaJson();
+        return im.length() > em.length() ? incoming : existing;
+    }
+
+    private static String serializeLegacyColored(Component component) {
+        if (component == null) {
+            return "";
+        }
+        return AMPERSAND_HEX_SERIALIZER.serialize(component);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int readCustomModelData(ItemMeta meta) {
+        if (meta != null && meta.hasCustomModelData()) {
+            return meta.getCustomModelData();
+        }
+        return 0;
+    }
+
+    private static List<String> formatEnchants(Map<Enchantment, Integer> enchMap) {
+        List<String> list = new ArrayList<>(enchMap.size());
+        for (Map.Entry<Enchantment, Integer> e : enchMap.entrySet()) {
+            if (e.getKey() == null) {
+                continue;
+            }
+            String keyName = e.getKey().getKey().getKey();
+            String pretty = prettifySnakeCase(keyName);
+            int lvl = e.getValue() == null ? 1 : e.getValue();
+            list.add(lvl > 0 ? pretty + " " + toRoman(lvl) : pretty);
+        }
+        Collections.sort(list);
+        if (list.size() > MAX_ENCHANTS) {
+            return List.copyOf(list.subList(0, MAX_ENCHANTS));
+        }
+        return List.copyOf(list);
+    }
+
+    private static String prettifySnakeCase(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String[] parts = raw.trim().toLowerCase(Locale.ROOT).split("_+");
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            if (p.isEmpty()) continue;
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(Character.toUpperCase(p.charAt(0)));
+            if (p.length() > 1) sb.append(p.substring(1));
+        }
+        return sb.toString();
+    }
+
+    private static String toRoman(int n) {
+        return switch (n) {
+            case 1 -> "I";
+            case 2 -> "II";
+            case 3 -> "III";
+            case 4 -> "IV";
+            case 5 -> "V";
+            case 6 -> "VI";
+            case 7 -> "VII";
+            case 8 -> "VIII";
+            case 9 -> "IX";
+            case 10 -> "X";
+            default -> String.valueOf(n);
+        };
+    }
+
     private static boolean isRelevantStringValueKey(String fullKeyLower) {
         return fullKeyLower.contains("mmoitems_item_id")
+                || fullKeyLower.contains("mmoitems_item_type")
                 || fullKeyLower.endsWith(":id")
                 || fullKeyLower.endsWith(":ei-id")
                 || fullKeyLower.endsWith(":pickaxe_id")
-                || fullKeyLower.endsWith(":bundle_id");
+                || fullKeyLower.endsWith(":bundle_id")
+                || fullKeyLower.endsWith(":mythic_type")
+                || fullKeyLower.endsWith(":slimefun_item");
     }
 
     /**
-     * Pure testable equipment + modifier classifier operating on extracted material/display/PDC maps.
+     * Backward-compatible 5-arg pure equipment + modifier classifier.
      */
     public static EquipmentSnapshot inspectRawItem(
             String materialName,
             String rawDisplayName,
+            Collection<String> pdcKeysLower,
+            Map<String, String> pdcStringsLower,
+            String slotGroup
+    ) {
+        return inspectRawItem(
+                materialName,
+                rawDisplayName,
+                rawDisplayName,
+                List.of(),
+                List.of(),
+                0,
+                pdcKeysLower,
+                pdcStringsLower,
+                slotGroup
+        );
+    }
+
+    /**
+     * Full pure equipment + modifier classifier producing both clean feature labels
+     * and compact deterministic JSON metadata (lore, enchants, material, CMD, modifiers) for {@code fn_dict.meta}.
+     */
+    public static EquipmentSnapshot inspectRawItem(
+            String materialName,
+            String rawDisplayName,
+            String legacyColoredName,
+            List<String> legacyLoreLines,
+            List<String> enchants,
+            int customModelData,
             Collection<String> pdcKeysLower,
             Map<String, String> pdcStringsLower,
             String slotGroup
@@ -212,7 +551,7 @@ public final class EquipmentPdcInspector {
             return new EquipmentSnapshot(List.of(), List.of());
         }
         List<InspectedGear> gears = new ArrayList<>(2);
-        List<InspectedGear> modifiers = new ArrayList<>(3);
+        List<InspectedGear> modifiers = new ArrayList<>(4);
 
         String cleanName = sanitizeDisplayLabel(rawDisplayName);
         Collection<String> keys = pdcKeysLower == null ? List.of() : pdcKeysLower;
@@ -223,9 +562,12 @@ public final class EquipmentPdcInspector {
         boolean recombobulated = false;
         boolean runed = false;
         boolean upgraded = false;
+        boolean soulbound = false;
+        boolean starred = false;
 
         String mmoItemId = null;
         String customPluginId = null;
+        String detectedSource = "vanilla";
 
         for (String fullKey : keys) {
             if (fullKey == null || fullKey.isBlank()) {
@@ -234,17 +576,29 @@ public final class EquipmentPdcInspector {
             String k = fullKey.toLowerCase(Locale.ROOT);
             if (k.startsWith("mmoitems:")) {
                 hasCustomGearPdc = true;
+                if ("vanilla".equals(detectedSource)) {
+                    detectedSource = "mmoitems";
+                }
                 if (k.endsWith(":mmoitems_item_id")) {
                     mmoItemId = strings.get(k);
                 }
-            } else if (k.startsWith("nexo:") || k.startsWith("oraxen:") || k.startsWith("itemsadder:") || k.startsWith("executableitems:")) {
+            } else if (k.startsWith("nexo:") || k.startsWith("oraxen:") || k.startsWith("itemsadder:")
+                    || k.startsWith("executableitems:") || k.startsWith("mythicmobs:")
+                    || k.startsWith("crucible:") || k.startsWith("slimefun:")) {
                 hasCustomGearPdc = true;
-                if (k.endsWith(":id") || k.endsWith(":ei-id")) {
+                if ("vanilla".equals(detectedSource)) {
+                    detectedSource = k.substring(0, k.indexOf(':'));
+                }
+                if (k.endsWith(":id") || k.endsWith(":ei-id") || k.endsWith(":mythic_type") || k.endsWith(":slimefun_item")) {
                     customPluginId = strings.get(k);
                 }
             } else if (k.startsWith("ledatpickaxe:")) {
                 hasCustomGearPdc = true;
                 hasLedatPickaxe = true;
+                detectedSource = "ledatpickaxe";
+            } else if (k.startsWith("ledatweapons:") || k.startsWith("ledatgear:")) {
+                hasCustomGearPdc = true;
+                detectedSource = k.substring(0, k.indexOf(':'));
             }
             if (k.contains("recomb")) {
                 recombobulated = true;
@@ -255,29 +609,66 @@ public final class EquipmentPdcInspector {
             if (k.contains("mmoupgrade") || k.contains("upgrade_level") || k.contains("enhance_level")) {
                 upgraded = true;
             }
+            if (k.contains("soulbound")) {
+                soulbound = true;
+            }
+            if (k.contains("dungeon_stars") || k.endsWith(":star") || k.endsWith(":stars")) {
+                starred = true;
+            }
         }
 
+        List<String> modList = new ArrayList<>(5);
+        if (recombobulated) modList.add("recombobulated");
+        if (runed) modList.add("runed");
+        if (upgraded) modList.add("upgraded");
+        if (soulbound) modList.add("soulbound");
+        if (starred) modList.add("starred");
+
+        String gearKey = null;
+        String gearLabel = null;
+        String resolvedCustomId = "";
+
         if (mmoItemId != null && !mmoItemId.isBlank()) {
-            String idSlug = MenuEconCatalog.buildItemSlug(mmoItemId);
-            String key = FeatureRegistry.sanitizeKey("equip:mmo:" + idSlug);
+            resolvedCustomId = mmoItemId.trim();
+            String idSlug = MenuEconCatalog.buildItemSlug(resolvedCustomId);
+            gearKey = FeatureRegistry.sanitizeKey("equip:mmo:" + idSlug);
             String label = !cleanName.isBlank()
                     ? "Trang bị MMO: " + cleanName
-                    : "Trang bị MMO: " + mmoItemId.trim();
-            gears.add(new InspectedGear(key, truncateLabel(label, 56)));
+                    : "Trang bị MMO: " + resolvedCustomId;
+            gearLabel = truncateLabel(label, 56);
         } else if (customPluginId != null && !customPluginId.isBlank()) {
-            String idSlug = MenuEconCatalog.buildItemSlug(customPluginId);
-            String key = FeatureRegistry.sanitizeKey("equip:custom:" + idSlug);
+            resolvedCustomId = customPluginId.trim();
+            String idSlug = MenuEconCatalog.buildItemSlug(resolvedCustomId);
+            gearKey = FeatureRegistry.sanitizeKey("equip:custom:" + idSlug);
             String label = !cleanName.isBlank()
                     ? "Trang bị Custom: " + cleanName
-                    : "Trang bị Custom: " + customPluginId.trim();
-            gears.add(new InspectedGear(key, truncateLabel(label, 56)));
+                    : "Trang bị Custom: " + resolvedCustomId;
+            gearLabel = truncateLabel(label, 56);
         } else if (hasLedatPickaxe) {
-            gears.add(new InspectedGear("equip:tool:ledat_pickaxe", "Cúp LeDatPickaxe"));
+            gearKey = "equip:tool:ledat_pickaxe";
+            gearLabel = !cleanName.isBlank() ? truncateLabel("Cúp: " + cleanName, 56) : "Cúp LeDatPickaxe";
         } else {
             InspectedGear vanilla = classifyVanillaGear(mat, slotGroup, hasCustomGearPdc);
             if (vanilla != null) {
-                gears.add(vanilla);
+                gearKey = vanilla.key();
+                gearLabel = vanilla.displayName();
             }
+        }
+
+        if (gearKey != null && gearLabel != null) {
+            String metaJson = buildEquipmentMetaJson(
+                    gearLabel,
+                    legacyColoredName,
+                    mat,
+                    slotGroup,
+                    detectedSource,
+                    resolvedCustomId,
+                    customModelData,
+                    enchants,
+                    modList,
+                    legacyLoreLines
+            );
+            gears.add(new InspectedGear(gearKey, gearLabel, metaJson));
         }
 
         boolean relevantForModifiers = !gears.isEmpty() || "armor".equals(slotGroup) || isTrackedWeaponOrTool(mat);
@@ -291,9 +682,143 @@ public final class EquipmentPdcInspector {
             if (upgraded) {
                 modifiers.add(new InspectedGear("equip:mod:upgraded", "Trang bị đã cường hóa"));
             }
+            if (soulbound) {
+                modifiers.add(new InspectedGear("equip:mod:soulbound", "Trang bị đã Khóa linh hồn"));
+            }
+            if (starred) {
+                modifiers.add(new InspectedGear("equip:mod:starred", "Trang bị đã Đột phá Sao"));
+            }
         }
 
         return new EquipmentSnapshot(List.copyOf(gears), List.copyOf(modifiers));
+    }
+
+    /**
+     * Builds deterministic compact JSON storing item texture material, colored name, enchants, modifiers, and lore.
+     * Drops trailing lore lines cleanly if needed so length never exceeds {@value #MAX_META_JSON_LEN}.
+     */
+    static String buildEquipmentMetaJson(
+            String cleanLabel,
+            String coloredName,
+            String material,
+            String slotGroup,
+            String source,
+            String customId,
+            int customModelData,
+            List<String> enchants,
+            List<String> modifiers,
+            List<String> loreLines
+    ) {
+        List<String> safeLore = loreLines == null ? List.of() : loreLines;
+        int maxLines = Math.min(MAX_LORE_LINES, safeLore.size());
+        for (int limit = maxLines; limit >= 0; limit--) {
+            String candidate = serializeMetaJson(
+                    cleanLabel,
+                    coloredName,
+                    material,
+                    slotGroup,
+                    source,
+                    customId,
+                    customModelData,
+                    enchants,
+                    modifiers,
+                    limit == 0 ? List.of() : safeLore.subList(0, limit)
+            );
+            if (candidate.length() <= MAX_META_JSON_LEN) {
+                return candidate;
+            }
+        }
+        return serializeMetaJson(cleanLabel, "", material, slotGroup, source, customId, 0, List.of(), List.of(), List.of());
+    }
+
+    private static String serializeMetaJson(
+            String cleanLabel,
+            String coloredName,
+            String material,
+            String slotGroup,
+            String source,
+            String customId,
+            int customModelData,
+            List<String> enchants,
+            List<String> modifiers,
+            List<String> loreLines
+    ) {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append("{\"v\":1");
+        sb.append(",\"n\":");
+        appendJsonString(sb, cleanLabel == null ? "" : cleanLabel);
+        if (coloredName != null && !coloredName.isBlank()) {
+            sb.append(",\"dn\":");
+            appendJsonString(sb, coloredName.trim());
+        }
+        if (material != null && !material.isBlank()) {
+            sb.append(",\"m\":");
+            appendJsonString(sb, material);
+        }
+        if (slotGroup != null && !slotGroup.isBlank()) {
+            sb.append(",\"slot\":");
+            appendJsonString(sb, slotGroup);
+        }
+        if (source != null && !source.isBlank() && !"vanilla".equals(source)) {
+            sb.append(",\"s\":");
+            appendJsonString(sb, source);
+        }
+        if (customId != null && !customId.isBlank()) {
+            sb.append(",\"id\":");
+            appendJsonString(sb, truncateLabel(customId, 64));
+        }
+        if (customModelData > 0) {
+            sb.append(",\"cmd\":").append(customModelData);
+        }
+        if (enchants != null && !enchants.isEmpty()) {
+            sb.append(",\"e\":");
+            appendJsonStringArray(sb, enchants);
+        }
+        if (modifiers != null && !modifiers.isEmpty()) {
+            sb.append(",\"md\":");
+            appendJsonStringArray(sb, modifiers);
+        }
+        if (loreLines != null && !loreLines.isEmpty()) {
+            sb.append(",\"l\":");
+            appendJsonStringArray(sb, loreLines);
+        }
+        sb.append('}');
+        return sb.toString();
+    }
+
+    private static void appendJsonStringArray(StringBuilder sb, List<String> items) {
+        sb.append('[');
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append(',');
+            appendJsonString(sb, items.get(i));
+        }
+        sb.append(']');
+    }
+
+    private static void appendJsonString(StringBuilder sb, String raw) {
+        sb.append('"');
+        if (raw != null) {
+            for (int i = 0; i < raw.length(); i++) {
+                char c = raw.charAt(i);
+                switch (c) {
+                    case '"' -> sb.append("\\\"");
+                    case '\\' -> sb.append("\\\\");
+                    case '\b' -> sb.append("\\b");
+                    case '\f' -> sb.append("\\f");
+                    case '\n' -> sb.append("\\n");
+                    case '\r' -> sb.append("\\r");
+                    case '\t' -> sb.append("\\t");
+                    default -> {
+                        if (c < 0x20) {
+                            sb.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+                        } else {
+                            sb.append(c);
+                        }
+                    }
+                }
+            }
+        }
+        sb.append('"');
     }
 
     private static InspectedGear classifyVanillaGear(String mat, String slotGroup, boolean hasCustomGearPdc) {
@@ -333,7 +858,6 @@ public final class EquipmentPdcInspector {
             }
             return null;
         }
-        // Main hand ("weapon")
         return switch (mat) {
             case "NETHERITE_SWORD" -> new InspectedGear("equip:weapon:netherite_sword", "Vũ khí: Kiếm Netherite");
             case "DIAMOND_SWORD" -> new InspectedGear("equip:weapon:diamond_sword", "Vũ khí: Kiếm Kim Cương");
@@ -369,7 +893,8 @@ public final class EquipmentPdcInspector {
                 || "CROSSBOW".equals(mat)
                 || "TRIDENT".equals(mat)
                 || "MACE".equals(mat)
-                || "SHIELD".equals(mat);
+                || "SHIELD".equals(mat)
+                || "FISHING_ROD".equals(mat);
     }
 
     private static String sanitizeDisplayLabel(String rawDisplayName) {
