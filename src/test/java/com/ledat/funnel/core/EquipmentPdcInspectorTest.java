@@ -109,4 +109,85 @@ class EquipmentPdcInspectorTest {
         assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_prog:tutien:tier_4_6")));
         assertTrue(signals.stream().noneMatch(s -> s.key().contains("bukkit")));
     }
+
+    @Test
+    void detectsTurtleSkyTuTienBoxMineBlockFruitForgeAndEvenMoreFishEcosystems() {
+        // 1. Turtle / MineRua dynamic ecosystem & Player PDC progression
+        Map<String, Object> mineRuaPdc = new LinkedHashMap<>();
+        mineRuaPdc.put("turtlepet:pet_level", 42);
+        mineRuaPdc.put("turtlepass:pass_level", 18);
+        mineRuaPdc.put("skytutien:canh_gioi", 7);
+        mineRuaPdc.put("boxminecore:rebirth_level", 5);
+        mineRuaPdc.put("bf-core:haki_level", 65);
+        mineRuaPdc.put("turtlelands:active", true);
+        mineRuaPdc.put("minecraft:ignore", 99);
+
+        List<InspectedGear> signals = EquipmentPdcInspector.inspectPlayerPdcEntries(mineRuaPdc);
+        assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_active:turtlepet")));
+        assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_prog:turtlepet:lv_25_49")));
+        assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_active:skytutien")));
+        assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_prog:skytutien:tier_7_10")));
+        assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_prog:boxminecore:tier_4_6")));
+        assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_prog:bf_core:lv_50_99")));
+        assertTrue(signals.stream().noneMatch(s -> s.key().contains("minecraft")));
+
+        // 2. BoxMine item with BM-Charms + BM-Enchant modifiers
+        EquipmentSnapshot bmSword = EquipmentPdcInspector.inspectRawItem(
+                "NETHERITE_SWORD",
+                "&6&lThanh Kiếm BoxMine",
+                "&6&lThanh Kiếm BoxMine",
+                List.of("&7Hấp thụ Linh Hồn Boss"),
+                List.of("Sharpness VIII"),
+                3102,
+                List.of("bm-charms:charm_id", "bm-enchant:enchant_level", "turtleweapons:tier"),
+                Map.of("bm-charms:charm_id", "soul_reaper"),
+                "weapon"
+        );
+        assertEquals(1, bmSword.gears().size());
+        assertEquals("equip:custom:soul_reaper", bmSword.gears().get(0).key());
+        assertTrue(bmSword.modifiers().stream().anyMatch(m -> m.key().equals("equip:mod:charmed")));
+        assertTrue(bmSword.modifiers().stream().anyMatch(m -> m.key().equals("equip:mod:custom_enchanted")));
+        assertTrue(bmSword.modifiers().stream().anyMatch(m -> m.key().equals("equip:mod:upgraded")));
+
+        // 3. SkyTuTien Pháp Bảo without explicit :id key (fallback from trusted namespace + name)
+        EquipmentSnapshot tuTienWeapon = EquipmentPdcInspector.inspectRawItem(
+                "BLAZE_ROD",
+                "&#EC4899&lHuyền Thiên Kiếm Khí",
+                List.of("tutiencore:spirit_power"),
+                Map.of(),
+                "weapon"
+        );
+        assertEquals(1, tuTienWeapon.gears().size());
+        assertTrue(tuTienWeapon.gears().get(0).key().startsWith("equip:tutien:"));
+        assertTrue(tuTienWeapon.gears().get(0).dictMeta().contains("\"s\":\"tutien\""));
+
+        // 4. LeDatTheForge & EvenMoreFish CustomRod & MMOItems item_id alias
+        EquipmentSnapshot forgedItem = EquipmentPdcInspector.inspectRawItem(
+                "DIAMOND_CHESTPLATE",
+                "Giáp Rèn Huyền Thoại",
+                List.of("ledattheforge:template", "ledattheforge:quality"),
+                Map.of("ledattheforge:template", "titanium_cuirass"),
+                "armor"
+        );
+        assertEquals("equip:custom:titanium_cuirass", forgedItem.gears().get(0).key());
+        assertTrue(forgedItem.modifiers().stream().anyMatch(m -> m.key().equals("equip:mod:upgraded")));
+
+        EquipmentSnapshot fishRod = EquipmentPdcInspector.inspectRawItem(
+                "FISHING_ROD",
+                "&bCần Câu Hoàng Kim",
+                List.of("evenmorefish:customrod-golden_rod"),
+                Map.of(),
+                "weapon"
+        );
+        assertEquals("equip:custom:rod_golden_rod", fishRod.gears().get(0).key());
+
+        EquipmentSnapshot mmoAlias = EquipmentPdcInspector.inspectRawItem(
+                "IRON_SWORD",
+                "BF Cutlass",
+                List.of("mmoitems:item_id"),
+                Map.of("mmoitems:item_id", "DARK_BLADE"),
+                "weapon"
+        );
+        assertEquals("equip:mmo:dark_blade", mmoAlias.gears().get(0).key());
+    }
 }

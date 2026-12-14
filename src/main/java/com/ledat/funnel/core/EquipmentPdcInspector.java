@@ -24,10 +24,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Pure, zero-dependency Paper PDC inspector that identifies equipped gear tiers,
- * custom MMO/Nexo/LeDat items, full item lore/enchants metadata (for realistic Web UI),
- * item modifiers (Recombobulator/Runes/Upgrades/Soulbound/Starred),
- * and active gameplay progression PDC signals on a {@link Player} without touching TPS.
+ * Pure, zero-dependency Paper PDC inspector covering MineRua & IS7MC ecosystems
+ * (LeDat*, Turtle*, TuTienCore/SkyTuTien, BoxMine/BM-*, BlockFruit/BF-*, MAT-*, GenPvP/GenCore,
+ * MMOItems, Nexo, ItemsAdder, EvenMoreFish, CustomCrops, Ax*) while preserving 20.0 TPS.
  */
 public final class EquipmentPdcInspector {
 
@@ -56,49 +55,59 @@ public final class EquipmentPdcInspector {
     public record EquipmentSnapshot(List<InspectedGear> gears, List<InspectedGear> modifiers) {
     }
 
-    private static final Set<String> PLAYER_PDC_NAMESPACES = Set.of(
-            "ledatpickaxe",
-            "ledatquests",
-            "ledatstages",
-            "ledatcosmetics",
-            "recombobulator",
-            "ledatrecombobulator",
-            "mmoitems",
-            "mmocore",
-            "auraskills",
+    private static final Set<String> IGNORED_PDC_NAMESPACES = Set.of(
+            "minecraft", "bukkit", "spigot", "paper", "craftbukkit", "purpur",
+            "protocollib", "packetevents", "viaversion", "viabackwards", "viarewind",
+            "placeholderapi", "vault", "luckperms", "essentials", "essentialsx", "cmi",
+            "worldguard", "worldedit", "fastasyncworldedit", "fawe",
+            "authme", "nlogin", "fastlogin", "ledatfunnel", "skript",
+            "citizens", "fancynpcs", "fancyholograms", "decentholograms",
+            "grimac", "vulcan", "matrix", "spartan", "stellaranticheat", "multiverse-core"
+    );
+
+    private static final List<String> TRUSTED_ECOSYSTEM_PREFIXES = List.of(
+            "ledat",
+            "turtle",
             "tutien",
-            "tutien_core",
-            "tutiencore",
-            "ledatrunes",
-            "ledatbattlepass",
-            "ledatpets",
-            "ledatminion",
-            "ledatrng",
-            "ledatclans",
-            "ledatdungeon",
-            "pyrofishingpro",
-            "bentobox",
-            "superiorskyblock2",
-            "towny",
-            "factions",
-            "slimefun",
-            "nexo",
-            "itemsadder"
+            "skytutien",
+            "boxmine",
+            "minebox",
+            "bm-",
+            "bm_",
+            "bf-",
+            "bf_",
+            "blockfruit",
+            "bloxfruit",
+            "devilfruit",
+            "maiantiem",
+            "mat-",
+            "mat_",
+            "genpvp",
+            "gencore",
+            "genlevel",
+            "genshop",
+            "vylon",
+            "ax",
+            "mmo",
+            "mythic",
+            "eco",
+            "pyro",
+            "customcrops",
+            "customfishing",
+            "evenmorefish",
+            "survivalworldcontent",
+            "duelsroom",
+            "rozen"
     );
 
     private static final Map<String, String> PLAYER_PDC_LABELS = Map.ofEntries(
+            // LeDat Suite
             Map.entry("ledatpickaxe", "Tiến trình Cúp LeDatPickaxe"),
             Map.entry("ledatquests", "Tiến trình Nhiệm vụ (LeDatQuests)"),
             Map.entry("ledatstages", "Tiến trình Ải (LeDatStages)"),
             Map.entry("ledatcosmetics", "Bộ sưu tập Mỹ phẩm"),
             Map.entry("recombobulator", "Hệ thống Recombobulator"),
             Map.entry("ledatrecombobulator", "Hệ thống Recombobulator"),
-            Map.entry("mmoitems", "Dữ liệu MMOItems"),
-            Map.entry("mmocore", "Cấp độ MMOCore"),
-            Map.entry("auraskills", "Chỉ số AuraSkills"),
-            Map.entry("tutien", "Cảnh giới Tu Tiên"),
-            Map.entry("tutien_core", "Cảnh giới Tu Tiên"),
-            Map.entry("tutiencore", "Cảnh giới Tu Tiên"),
             Map.entry("ledatrunes", "Cổ ngữ LeDatRunes"),
             Map.entry("ledatbattlepass", "Sổ Sứ Mệnh BattlePass"),
             Map.entry("ledatpets", "Hệ thống Thú cưng (LeDatPets)"),
@@ -106,14 +115,79 @@ public final class EquipmentPdcInspector {
             Map.entry("ledatrng", "Vận may LeDatRNG"),
             Map.entry("ledatclans", "Bang hội LeDatClans"),
             Map.entry("ledatdungeon", "Phó bản LeDatDungeon"),
+            Map.entry("ledattheforge", "Rèn trang bị LeDatTheForge"),
+            Map.entry("ledatweapons", "Vũ khí LeDatWeapons"),
+            Map.entry("ledatgear", "Trang bị LeDatGear"),
+            Map.entry("ledatisland", "Đảo LeDatIsland"),
+            Map.entry("ledatduels", "Đấu trường LeDatDuels"),
+            // Turtle Suite (MineRua SMP / Earth / Global / SkyTuTien)
+            Map.entry("turtlepet", "Thú cưng (TurtlePet)"),
+            Map.entry("turtlelands", "Lãnh địa (TurtleLands)"),
+            Map.entry("turtlegarden", "Khu Vườn (TurtleGarden)"),
+            Map.entry("turtlegamble", "MiniGame (TurtleGamble)"),
+            Map.entry("turtlepass", "Sổ Sứ Mệnh (TurtlePass)"),
+            Map.entry("turtlebattlepass", "Sổ Sứ Mệnh (TurtlePass)"),
+            Map.entry("turtlemilestone", "Mốc thưởng (TurtleMilestone)"),
+            Map.entry("turtlepremiumshop", "Cửa hàng (TurtlePremiumShop)"),
+            Map.entry("turtleheritage", "Di sản (TurtleHeritage)"),
+            Map.entry("turtlebooster", "Booster (TurtleBooster)"),
+            Map.entry("turtleevent", "Sự kiện (TurtleEvent)"),
+            Map.entry("turtlekoth", "KOTH (TurtleKOTH)"),
+            Map.entry("turtletrade", "Giao dịch (TurtleTrade)"),
+            Map.entry("turtlegiftcode", "Giftcode (TurtleGiftCode)"),
+            Map.entry("turtletutorial", "Hướng dẫn (TurtleTutorial)"),
+            // SkyTuTien & TuTienCore
+            Map.entry("tutien", "Cảnh giới Tu Tiên"),
+            Map.entry("tutien_core", "Cảnh giới Tu Tiên"),
+            Map.entry("tutiencore", "Cảnh giới Tu Tiên"),
+            Map.entry("skytutien", "Cảnh giới SkyTuTien"),
+            // BoxMine Suite
+            Map.entry("boxmine", "Tiến trình BoxMine"),
+            Map.entry("boxminecore", "Chuyển sinh BoxMineCore"),
+            Map.entry("bm-charms", "Bùa chú (BM-Charms)"),
+            Map.entry("bmcharms", "Bùa chú (BM-Charms)"),
+            Map.entry("bm-enchant", "Cường hóa (BM-Enchant)"),
+            Map.entry("bmenchant", "Cường hóa (BM-Enchant)"),
+            Map.entry("bm-bosssoul", "Linh hồn Boss (BM-BossSoul)"),
+            Map.entry("bmbosssoul", "Linh hồn Boss (BM-BossSoul)"),
+            Map.entry("bm-miner", "Thợ mỏ (BM-Miner)"),
+            Map.entry("bmminer", "Thợ mỏ (BM-Miner)"),
+            Map.entry("bm-wishingwell", "Giếng Ước Nguyện (BM)"),
+            Map.entry("rozenvault", "Kho đồ (RozenVault)"),
+            // BlockFruit Suite
+            Map.entry("bf-core", "Chỉ số Haki / BF-Core"),
+            Map.entry("bfcore", "Chỉ số Haki / BF-Core"),
+            Map.entry("bf-devilfruit", "Trái Ác Quỷ (BF-DevilFruit)"),
+            Map.entry("bfdevilfruit", "Trái Ác Quỷ (BF-DevilFruit)"),
+            Map.entry("devilfruit", "Trái Ác Quỷ (DevilFruit)"),
+            Map.entry("bf-raidaltar", "Raid Altar (BlockFruit)"),
+            Map.entry("bf-dungeon", "Phó bản BlockFruit"),
+            Map.entry("blockfruit", "Tiến trình BlockFruit"),
+            // Mai An Tiem & GenPvP & SkyOP
+            Map.entry("mat-tutorial", "Hành trình Mai An Tiêm"),
+            Map.entry("maiantiem", "Tiến trình Mai An Tiêm"),
+            Map.entry("gencore", "Lõi GenCore (GenPvP)"),
+            Map.entry("genlevel", "Cấp độ (GenLevel)"),
+            Map.entry("genshop", "Cửa hàng (GenShop)"),
+            Map.entry("genpvp", "Tiến trình GenPvP"),
+            Map.entry("vylongen", "Máy tạo (VyLonGen)"),
+            // Third-party MMO / Fishing / Islands / Resource Plugins
+            Map.entry("mmoitems", "Dữ liệu MMOItems"),
+            Map.entry("mmocore", "Cấp độ MMOCore"),
+            Map.entry("auraskills", "Chỉ số AuraSkills"),
             Map.entry("pyrofishingpro", "Nghề Câu cá PyroFishingPro"),
+            Map.entry("evenmorefish", "Câu cá (EvenMoreFish)"),
+            Map.entry("customcrops", "Nông trại (CustomCrops)"),
+            Map.entry("customfishing", "Câu cá (CustomFishing)"),
+            Map.entry("survivalworldcontent", "Di vật & Sinh tồn (SMP)"),
             Map.entry("bentobox", "Đảo SkyBlock (BentoBox)"),
             Map.entry("superiorskyblock2", "Đảo SkyBlock (Superior)"),
             Map.entry("towny", "Quốc gia Towny"),
             Map.entry("factions", "Bang hội Factions"),
             Map.entry("slimefun", "Công nghệ Slimefun"),
             Map.entry("nexo", "Tài nguyên Nexo"),
-            Map.entry("itemsadder", "Tài nguyên ItemsAdder")
+            Map.entry("itemsadder", "Tài nguyên ItemsAdder"),
+            Map.entry("craftengine", "Tài nguyên CraftEngine")
     );
 
     private EquipmentPdcInspector() {
@@ -121,7 +195,7 @@ public final class EquipmentPdcInspector {
 
     /**
      * Inspects a player's currently equipped armor (4 slots), main hand, off-hand,
-     * plus a lightweight hotbar fallback (max 1 primary weapon/pickaxe if main hand had none).
+     * plus a lightweight hotbar fallback (max 1 primary weapon/pickaxe/rod if main hand had none).
      */
     public static EquipmentSnapshot inspectPlayerEquipment(Player player) {
         if (player == null) {
@@ -184,7 +258,7 @@ public final class EquipmentPdcInspector {
         Map<String, Object> entries = new LinkedHashMap<>(keys.size());
         for (NamespacedKey k : keys) {
             String ns = k.getNamespace().toLowerCase(Locale.ROOT);
-            if (!PLAYER_PDC_NAMESPACES.contains(ns)) {
+            if (!isTrackedEcosystemNamespace(ns)) {
                 continue;
             }
             String fullKey = ns + ":" + k.getKey().toLowerCase(Locale.ROOT);
@@ -215,7 +289,7 @@ public final class EquipmentPdcInspector {
 
     /**
      * Pure testable PDC entry analyzer: emits both active system markers ({@code pdc_active:*})
-     * and bounded numeric tier buckets ({@code pdc_prog:*}) for level/stage/realm/rebirth keys.
+     * and bounded numeric tier buckets ({@code pdc_prog:*}) for level/stage/realm/rebirth/haki/cultivation keys.
      */
     public static List<InspectedGear> inspectPlayerPdcEntries(Map<String, Object> pdcEntries) {
         if (pdcEntries == null || pdcEntries.isEmpty()) {
@@ -233,11 +307,11 @@ public final class EquipmentPdcInspector {
             String ns = (colon > 0 ? rawFull.substring(0, colon) : rawFull).trim().toLowerCase(Locale.ROOT);
             String keyPart = (colon > 0 && colon + 1 < rawFull.length() ? rawFull.substring(colon + 1) : "")
                     .trim().toLowerCase(Locale.ROOT);
-            if (!PLAYER_PDC_NAMESPACES.contains(ns)) {
+            if (!isTrackedEcosystemNamespace(ns)) {
                 continue;
             }
             String canonNs = canonicalNamespace(ns);
-            String baseLabel = PLAYER_PDC_LABELS.getOrDefault(ns, canonNs);
+            String baseLabel = resolveEcosystemLabel(ns, canonNs);
 
             String activeKey = FeatureRegistry.sanitizeKey("pdc_active:" + canonNs);
             out.putIfAbsent(activeKey, new InspectedGear(activeKey, "PDC: " + baseLabel));
@@ -257,6 +331,25 @@ public final class EquipmentPdcInspector {
         return List.copyOf(out.values());
     }
 
+    static boolean isTrackedEcosystemNamespace(String rawNs) {
+        if (rawNs == null || rawNs.isBlank()) {
+            return false;
+        }
+        String ns = rawNs.trim().toLowerCase(Locale.ROOT);
+        if (IGNORED_PDC_NAMESPACES.contains(ns)) {
+            return false;
+        }
+        if (PLAYER_PDC_LABELS.containsKey(ns)) {
+            return true;
+        }
+        for (String prefix : TRUSTED_ECOSYSTEM_PREFIXES) {
+            if (ns.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static String canonicalNamespace(String ns) {
         if ("ledatrecombobulator".equals(ns)) {
             return "recombobulator";
@@ -264,7 +357,22 @@ public final class EquipmentPdcInspector {
         if ("tutien_core".equals(ns) || "tutiencore".equals(ns)) {
             return "tutien";
         }
-        return ns;
+        if ("turtlebattlepass".equals(ns)) {
+            return "turtlepass";
+        }
+        return ns.replace('-', '_');
+    }
+
+    private static String resolveEcosystemLabel(String rawNs, String canonNs) {
+        String explicit = PLAYER_PDC_LABELS.get(rawNs);
+        if (explicit != null) {
+            return explicit;
+        }
+        String byCanon = PLAYER_PDC_LABELS.get(canonNs);
+        if (byCanon != null) {
+            return byCanon;
+        }
+        return "Hệ thống " + prettifySnakeCase(canonNs);
     }
 
     private static boolean isProgressionKeyName(String keyName) {
@@ -281,6 +389,13 @@ public final class EquipmentPdcInspector {
                 || k.contains("realm")
                 || k.contains("canh_gioi")
                 || k.contains("canhgioi")
+                || k.contains("tu_vi")
+                || k.contains("tuvi")
+                || k.contains("cultivation")
+                || k.contains("haki")
+                || k.contains("bounty")
+                || k.contains("mastery")
+                || k.contains("power")
                 || k.contains("rank")
                 || k.contains("floor")
                 || k.contains("wave")
@@ -470,7 +585,7 @@ public final class EquipmentPdcInspector {
         if (raw == null || raw.isBlank()) {
             return "";
         }
-        String[] parts = raw.trim().toLowerCase(Locale.ROOT).split("_+");
+        String[] parts = raw.trim().toLowerCase(Locale.ROOT).split("[_-]+");
         StringBuilder sb = new StringBuilder();
         for (String p : parts) {
             if (p.isEmpty()) continue;
@@ -500,12 +615,26 @@ public final class EquipmentPdcInspector {
     private static boolean isRelevantStringValueKey(String fullKeyLower) {
         return fullKeyLower.contains("mmoitems_item_id")
                 || fullKeyLower.contains("mmoitems_item_type")
+                || fullKeyLower.endsWith(":item_id")
                 || fullKeyLower.endsWith(":id")
                 || fullKeyLower.endsWith(":ei-id")
                 || fullKeyLower.endsWith(":pickaxe_id")
                 || fullKeyLower.endsWith(":bundle_id")
                 || fullKeyLower.endsWith(":mythic_type")
-                || fullKeyLower.endsWith(":slimefun_item");
+                || fullKeyLower.endsWith(":slimefun_item")
+                || fullKeyLower.endsWith(":template")
+                || fullKeyLower.endsWith(":charm_id")
+                || fullKeyLower.endsWith(":fruit_id")
+                || fullKeyLower.endsWith(":fruit")
+                || fullKeyLower.endsWith(":pet_id")
+                || fullKeyLower.endsWith(":weapon_id")
+                || fullKeyLower.endsWith(":armor_id")
+                || fullKeyLower.endsWith(":artifact_id")
+                || fullKeyLower.endsWith(":museum_artifact")
+                || fullKeyLower.endsWith(":rod_id")
+                || fullKeyLower.endsWith(":custom_id")
+                || fullKeyLower.endsWith(":minion_type")
+                || fullKeyLower.endsWith(":type");
     }
 
     /**
@@ -551,7 +680,7 @@ public final class EquipmentPdcInspector {
             return new EquipmentSnapshot(List.of(), List.of());
         }
         List<InspectedGear> gears = new ArrayList<>(2);
-        List<InspectedGear> modifiers = new ArrayList<>(4);
+        List<InspectedGear> modifiers = new ArrayList<>(5);
 
         String cleanName = sanitizeDisplayLabel(rawDisplayName);
         Collection<String> keys = pdcKeysLower == null ? List.of() : pdcKeysLower;
@@ -564,65 +693,103 @@ public final class EquipmentPdcInspector {
         boolean upgraded = false;
         boolean soulbound = false;
         boolean starred = false;
+        boolean charmed = false;
+        boolean customEnchanted = false;
 
         String mmoItemId = null;
         String customPluginId = null;
         String detectedSource = "vanilla";
+        String firstCustomNamespace = null;
 
         for (String fullKey : keys) {
             if (fullKey == null || fullKey.isBlank()) {
                 continue;
             }
             String k = fullKey.toLowerCase(Locale.ROOT);
-            if (k.startsWith("mmoitems:")) {
+            int colon = k.indexOf(':');
+            if (colon <= 0) {
+                continue;
+            }
+            String ns = k.substring(0, colon);
+            String keyPart = k.substring(colon + 1);
+
+            if (ns.equals("mmoitems")) {
                 hasCustomGearPdc = true;
                 if ("vanilla".equals(detectedSource)) {
                     detectedSource = "mmoitems";
                 }
-                if (k.endsWith(":mmoitems_item_id")) {
-                    mmoItemId = strings.get(k);
+                if ("mmoitems_item_id".equals(keyPart) || "item_id".equals(keyPart) || "id".equals(keyPart)) {
+                    String candidate = strings.get(k);
+                    if (candidate != null && !candidate.isBlank()) {
+                        mmoItemId = candidate;
+                    }
                 }
-            } else if (k.startsWith("nexo:") || k.startsWith("oraxen:") || k.startsWith("itemsadder:")
-                    || k.startsWith("executableitems:") || k.startsWith("mythicmobs:")
-                    || k.startsWith("crucible:") || k.startsWith("slimefun:")) {
-                hasCustomGearPdc = true;
-                if ("vanilla".equals(detectedSource)) {
-                    detectedSource = k.substring(0, k.indexOf(':'));
-                }
-                if (k.endsWith(":id") || k.endsWith(":ei-id") || k.endsWith(":mythic_type") || k.endsWith(":slimefun_item")) {
-                    customPluginId = strings.get(k);
-                }
-            } else if (k.startsWith("ledatpickaxe:")) {
+            } else if (ns.equals("ledatpickaxe")) {
                 hasCustomGearPdc = true;
                 hasLedatPickaxe = true;
                 detectedSource = "ledatpickaxe";
-            } else if (k.startsWith("ledatweapons:") || k.startsWith("ledatgear:")) {
+            } else if (ns.equals("nexo") || ns.equals("oraxen") || ns.equals("itemsadder")
+                    || ns.equals("executableitems") || ns.equals("craftengine")
+                    || ns.equals("mythicmobs") || ns.equals("crucible") || ns.equals("mythiccrucible")
+                    || ns.equals("slimefun") || ns.equals("ledattheforge")
+                    || ns.equals("evenmorefish") || ns.equals("survivalworldcontent")
+                    || isTrackedEcosystemNamespace(ns)) {
                 hasCustomGearPdc = true;
-                detectedSource = k.substring(0, k.indexOf(':'));
+                String canonNs = canonicalNamespace(ns);
+                if (firstCustomNamespace == null) {
+                    firstCustomNamespace = canonNs;
+                }
+                if ("vanilla".equals(detectedSource)) {
+                    detectedSource = canonNs;
+                }
+                if ("evenmorefish".equals(ns) && keyPart.startsWith("customrod-")) {
+                    customPluginId = "rod_" + keyPart.substring("customrod-".length());
+                } else if (isCustomItemIdSuffix(keyPart)) {
+                    String candidate = strings.get(k);
+                    if (candidate != null && !candidate.isBlank()) {
+                        customPluginId = candidate;
+                    }
+                }
             }
+
             if (k.contains("recomb")) {
                 recombobulated = true;
             }
-            if (k.contains("rune_id") || k.startsWith("ledatrunes:")) {
+            if (k.contains("rune_id") || ns.equals("ledatrunes")) {
                 runed = true;
             }
-            if (k.contains("mmoupgrade") || k.contains("upgrade_level") || k.contains("enhance_level")) {
+            if (k.contains("mmoupgrade") || k.contains("upgrade_level") || k.contains("enhance_level")
+                    || k.contains("refine_level") || k.contains("temper_level")
+                    || "ledattheforge:quality".equals(k) || "ledattheforge:forged_avg_multiplier".equals(k)
+                    || ns.equals("bm-enchant") || ns.equals("bmenchant")) {
                 upgraded = true;
             }
             if (k.contains("soulbound")) {
                 soulbound = true;
             }
-            if (k.contains("dungeon_stars") || k.endsWith(":star") || k.endsWith(":stars")) {
+            if (k.contains("dungeon_stars") || keyPart.equals("star") || keyPart.equals("stars")
+                    || k.contains("awaken") || k.contains("ascend")) {
                 starred = true;
+            }
+            if (ns.equals("bm-charms") || ns.equals("bmcharms") || k.contains("charm_id")
+                    || ns.equals("bm-bosssoul") || ns.equals("bmbosssoul") || k.contains("bosssoul")) {
+                charmed = true;
+            }
+            if (ns.equals("ecoenchants") || ns.equals("excellentenchants")
+                    || ns.equals("advancedenchantments") || ns.equals("crazyenchantments")
+                    || ns.equals("bm-enchant") || ns.equals("bmenchant")) {
+                customEnchanted = true;
             }
         }
 
-        List<String> modList = new ArrayList<>(5);
+        List<String> modList = new ArrayList<>(7);
         if (recombobulated) modList.add("recombobulated");
         if (runed) modList.add("runed");
         if (upgraded) modList.add("upgraded");
         if (soulbound) modList.add("soulbound");
         if (starred) modList.add("starred");
+        if (charmed) modList.add("charmed");
+        if (customEnchanted) modList.add("custom_enchanted");
 
         String gearKey = null;
         String gearLabel = null;
@@ -647,7 +814,15 @@ public final class EquipmentPdcInspector {
         } else if (hasLedatPickaxe) {
             gearKey = "equip:tool:ledat_pickaxe";
             gearLabel = !cleanName.isBlank() ? truncateLabel("Cúp: " + cleanName, 56) : "Cúp LeDatPickaxe";
-        } else {
+        } else if (hasCustomGearPdc && !cleanName.isBlank() && firstCustomNamespace != null) {
+            String slug = MenuEconCatalog.buildItemSlug(cleanName);
+            if (!slug.isBlank()) {
+                gearKey = FeatureRegistry.sanitizeKey("equip:" + firstCustomNamespace + ":" + slug);
+                gearLabel = truncateLabel("Trang bị " + prettifySnakeCase(firstCustomNamespace) + ": " + cleanName, 56);
+            }
+        }
+
+        if (gearKey == null) {
             InspectedGear vanilla = classifyVanillaGear(mat, slotGroup, hasCustomGearPdc);
             if (vanilla != null) {
                 gearKey = vanilla.key();
@@ -688,9 +863,37 @@ public final class EquipmentPdcInspector {
             if (starred) {
                 modifiers.add(new InspectedGear("equip:mod:starred", "Trang bị đã Đột phá Sao"));
             }
+            if (charmed) {
+                modifiers.add(new InspectedGear("equip:mod:charmed", "Trang bị gắn Charm / Linh hồn"));
+            }
+            if (customEnchanted) {
+                modifiers.add(new InspectedGear("equip:mod:custom_enchanted", "Trang bị có Phù phép Đặc biệt"));
+            }
         }
 
         return new EquipmentSnapshot(List.copyOf(gears), List.copyOf(modifiers));
+    }
+
+    private static boolean isCustomItemIdSuffix(String keyPart) {
+        return "id".equals(keyPart)
+                || "item_id".equals(keyPart)
+                || "ei-id".equals(keyPart)
+                || "pickaxe_id".equals(keyPart)
+                || "bundle_id".equals(keyPart)
+                || "mythic_type".equals(keyPart)
+                || "slimefun_item".equals(keyPart)
+                || "template".equals(keyPart)
+                || "charm_id".equals(keyPart)
+                || "fruit_id".equals(keyPart)
+                || "fruit".equals(keyPart)
+                || "pet_id".equals(keyPart)
+                || "weapon_id".equals(keyPart)
+                || "armor_id".equals(keyPart)
+                || "artifact_id".equals(keyPart)
+                || "museum_artifact".equals(keyPart)
+                || "rod_id".equals(keyPart)
+                || "custom_id".equals(keyPart)
+                || "minion_type".equals(keyPart);
     }
 
     /**
