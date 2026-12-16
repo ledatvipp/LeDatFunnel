@@ -189,5 +189,18 @@ class EquipmentPdcInspectorTest {
                 "weapon"
         );
         assertEquals("equip:mmo:dark_blade", mmoAlias.gears().get(0).key());
+
+        // 5. LeDatLegendaryWeapons & LeDatStrength Canvas PDC recognition
+        EquipmentSnapshot legendary = EquipmentPdcInspector.inspectRawItem(
+                "NETHERITE_SWORD",
+                "&#FBBF24&lThần Kiếm Hư Không",
+                List.of("ledatlegendaryweapons:weapon_type", "ledatlegendaryweapons:tier"),
+                Map.of("ledatlegendaryweapons:weapon_type", "void_reaver"),
+                "weapon"
+        );
+        assertEquals(1, legendary.gears().size());
+        assertEquals("equip:legendary:void_reaver", legendary.gears().get(0).key());
+        assertTrue(legendary.gears().get(0).dictMeta().contains("\"s\":\"legendary\""));
+        assertTrue(legendary.modifiers().stream().anyMatch(m -> m.key().equals("equip:mod:legendary_tier")));
     }
 }

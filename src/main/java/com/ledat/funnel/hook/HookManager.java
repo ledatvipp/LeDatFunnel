@@ -88,7 +88,12 @@ public final class HookManager {
                 new TurtleSuiteHook(),
                 new MythicMobsHook(),
                 new CrazyEnvoysHook(),
-                new LeDatEcosystemExtraHook()
+                new LeDatEcosystemExtraHook(),
+                new LeDatCanvasSuiteHook(),
+                new LeDatHPetHook(),
+                new LeDatGardenHook(),
+                new LeDatEloHook(),
+                new LeDatInteractiveBoardHook()
         );
     }
 

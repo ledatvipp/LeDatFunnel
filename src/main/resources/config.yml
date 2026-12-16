@@ -172,6 +172,11 @@ hooks:
   mythicmobs: true
   crazy-envoys: true
   ledat-ecosystem-extra: true
+  ledat-canvas-suite: true
+  ledat-hpet: true
+  ledat-garden: true
+  ledat-elo: true
+  ledat-interactive-board: true
 
 turtle-tutorial:
   enabled: true

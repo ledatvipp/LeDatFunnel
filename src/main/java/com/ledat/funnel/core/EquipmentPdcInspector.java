@@ -120,6 +120,16 @@ public final class EquipmentPdcInspector {
             Map.entry("ledatgear", "Trang bị LeDatGear"),
             Map.entry("ledatisland", "Đảo LeDatIsland"),
             Map.entry("ledatduels", "Đấu trường LeDatDuels"),
+            Map.entry("ledatlegendaryweapons", "Vũ khí Huyền Thoại"),
+            Map.entry("ledatstrength", "Sức mạnh LeDatStrength"),
+            Map.entry("ledatgarden", "Khu Vườn LeDatGarden"),
+            Map.entry("ledathpet", "Thú cưng LeDatHPet"),
+            Map.entry("ledatelo", "Đấu Hạng LeDatElo"),
+            Map.entry("ledattindung", "Ngân hàng Tín Dụng"),
+            Map.entry("ledatcrops", "Nông trại LeDatCrops"),
+            Map.entry("ledatitemupgrader", "Cường hóa ItemUpgrader"),
+            Map.entry("ledatworldboss", "WorldBoss LeDat"),
+            Map.entry("ledatmythictools", "Công cụ MythicTools"),
             // Turtle Suite (MineRua SMP / Earth / Global / SkyTuTien)
             Map.entry("turtlepet", "Thú cưng (TurtlePet)"),
             Map.entry("turtlelands", "Lãnh địa (TurtleLands)"),
@@ -634,6 +644,7 @@ public final class EquipmentPdcInspector {
                 || fullKeyLower.endsWith(":rod_id")
                 || fullKeyLower.endsWith(":custom_id")
                 || fullKeyLower.endsWith(":minion_type")
+                || fullKeyLower.endsWith(":weapon_type")
                 || fullKeyLower.endsWith(":type");
     }
 
@@ -688,6 +699,7 @@ public final class EquipmentPdcInspector {
 
         boolean hasCustomGearPdc = false;
         boolean hasLedatPickaxe = false;
+        boolean hasLegendaryTier = false;
         boolean recombobulated = false;
         boolean runed = false;
         boolean upgraded = false;
@@ -697,6 +709,8 @@ public final class EquipmentPdcInspector {
         boolean customEnchanted = false;
 
         String mmoItemId = null;
+        String legendaryWeaponId = null;
+        String mythicToolId = null;
         String customPluginId = null;
         String detectedSource = "vanilla";
         String firstCustomNamespace = null;
@@ -722,6 +736,27 @@ public final class EquipmentPdcInspector {
                     String candidate = strings.get(k);
                     if (candidate != null && !candidate.isBlank()) {
                         mmoItemId = candidate;
+                    }
+                }
+            } else if (ns.equals("ledatlegendaryweapons") || ns.equals("legendaryweapons")) {
+                hasCustomGearPdc = true;
+                detectedSource = "legendary";
+                if ("weapon_type".equals(keyPart) || "weapon_id".equals(keyPart) || "id".equals(keyPart)) {
+                    String candidate = strings.get(k);
+                    if (candidate != null && !candidate.isBlank()) {
+                        legendaryWeaponId = candidate;
+                    }
+                }
+                if ("tier".equals(keyPart) || "upgrade_level".equals(keyPart)) {
+                    hasLegendaryTier = true;
+                }
+            } else if (ns.equals("ledatmythictools") || ns.equals("mythictools")) {
+                hasCustomGearPdc = true;
+                detectedSource = "mythictools";
+                if ("tool_id".equals(keyPart) || "id".equals(keyPart) || "type".equals(keyPart)) {
+                    String candidate = strings.get(k);
+                    if (candidate != null && !candidate.isBlank()) {
+                        mythicToolId = candidate;
                     }
                 }
             } else if (ns.equals("ledatpickaxe")) {
@@ -782,7 +817,7 @@ public final class EquipmentPdcInspector {
             }
         }
 
-        List<String> modList = new ArrayList<>(7);
+        List<String> modList = new ArrayList<>(8);
         if (recombobulated) modList.add("recombobulated");
         if (runed) modList.add("runed");
         if (upgraded) modList.add("upgraded");
@@ -790,6 +825,7 @@ public final class EquipmentPdcInspector {
         if (starred) modList.add("starred");
         if (charmed) modList.add("charmed");
         if (customEnchanted) modList.add("custom_enchanted");
+        if (hasLegendaryTier) modList.add("legendary_tier");
 
         String gearKey = null;
         String gearLabel = null;
@@ -802,6 +838,22 @@ public final class EquipmentPdcInspector {
             String label = !cleanName.isBlank()
                     ? "Trang bị MMO: " + cleanName
                     : "Trang bị MMO: " + resolvedCustomId;
+            gearLabel = truncateLabel(label, 56);
+        } else if (legendaryWeaponId != null && !legendaryWeaponId.isBlank()) {
+            resolvedCustomId = legendaryWeaponId.trim();
+            String idSlug = MenuEconCatalog.buildItemSlug(resolvedCustomId);
+            gearKey = FeatureRegistry.sanitizeKey("equip:legendary:" + idSlug);
+            String label = !cleanName.isBlank()
+                    ? "Vũ khí Huyền Thoại: " + cleanName
+                    : "Vũ khí Huyền Thoại: " + prettifySnakeCase(resolvedCustomId);
+            gearLabel = truncateLabel(label, 56);
+        } else if (mythicToolId != null && !mythicToolId.isBlank()) {
+            resolvedCustomId = mythicToolId.trim();
+            String idSlug = MenuEconCatalog.buildItemSlug(resolvedCustomId);
+            gearKey = FeatureRegistry.sanitizeKey("equip:tool:" + idSlug);
+            String label = !cleanName.isBlank()
+                    ? "Công cụ Mythic: " + cleanName
+                    : "Công cụ Mythic: " + prettifySnakeCase(resolvedCustomId);
             gearLabel = truncateLabel(label, 56);
         } else if (customPluginId != null && !customPluginId.isBlank()) {
             resolvedCustomId = customPluginId.trim();
@@ -868,6 +920,9 @@ public final class EquipmentPdcInspector {
             }
             if (customEnchanted) {
                 modifiers.add(new InspectedGear("equip:mod:custom_enchanted", "Trang bị có Phù phép Đặc biệt"));
+            }
+            if (hasLegendaryTier) {
+                modifiers.add(new InspectedGear("equip:mod:legendary_tier", "Vũ khí Huyền Thoại có Bậc/Cấp"));
             }
         }
 

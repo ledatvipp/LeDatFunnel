@@ -39,6 +39,8 @@ public final class LeDatShopHook implements PluginHook {
         Class<?> sellClass = DynamicEventBridge.loadClass(cl, "org.ledat.leDatShop.api.event.ShopSellEvent");
         MethodHandle buyPlayerId = DynamicEventBridge.findVirtual(buyClass, "getPlayerId", UUID.class);
         MethodHandle buyCategoryId = DynamicEventBridge.findVirtual(buyClass, "getCategoryId", String.class);
+        MethodHandle buyEconType = DynamicEventBridge.findVirtual(buyClass, "getEconomyType", String.class);
+        MethodHandle buyTotalPrice = DynamicEventBridge.findVirtual(buyClass, "getTotalPrice", double.class);
         MethodHandle sellPlayerId = DynamicEventBridge.findVirtual(sellClass, "getPlayerId", UUID.class);
 
         int wired = 0;
@@ -47,11 +49,17 @@ public final class LeDatShopHook implements PluginHook {
                     try {
                         UUID uuid = (UUID) buyPlayerId.invoke(ev);
                         String category = buyCategoryId != null ? (String) buyCategoryId.invoke(ev) : "";
-                        String ctxTag = category != null && !category.isBlank()
-                                ? "shop:" + category.trim()
+                        String econType = buyEconType != null ? (String) buyEconType.invoke(ev) : "";
+                        double price = buyTotalPrice != null ? (double) buyTotalPrice.invoke(ev) : 0.0;
+                        String cleanCat = category != null ? category.trim() : "";
+                        String ctxTag = !cleanCat.isBlank()
+                                ? "shop:" + cleanCat
                                 : "shop:buy";
+                        boolean pointsShop = econType != null && (econType.toLowerCase().contains("point")
+                                || econType.toLowerCase().contains("xu")
+                                || econType.toLowerCase().contains("pp"));
                         ctx.runOnPlayerMain(uuid, p -> {
-                            ctx.tracking().setPlayerContext(p, ctxTag);
+                            ctx.tracking().setPlayerContext(p, pointsShop && price > 0 ? "shop_pp:" + cleanCat : ctxTag);
                             ctx.tracking().recordFeature(p, "shop", FeatureKind.ADOPTION, "Mua/Bán Shop");
                             ctx.tracking().markEngaged(p);
                             triggers.incrementAndGet();
