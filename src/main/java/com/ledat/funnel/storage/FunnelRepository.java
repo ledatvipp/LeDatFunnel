@@ -84,8 +84,37 @@ public final class FunnelRepository {
             int profileFlags,
             String activeFunnel,
             int activeStep,
-            String recentQuits
+            String recentQuits,
+            int gearScore,
+            int gearHighCount,
+            String gearSummary
     ) {
+        public PlayerSnapshotRow(
+                String serverName,
+                String playerUuid,
+                String playerName,
+                int firstDay,
+                long lastJoinEpoch,
+                long lastQuitEpoch,
+                int lastSessionSecs,
+                int totalSessions,
+                int totalPlaytimeMins,
+                int playStreak,
+                int lastQuitReason,
+                String lastQuitContext,
+                String lastWorld,
+                int lastPingMs,
+                String clientBrand,
+                int profileFlags,
+                String activeFunnel,
+                int activeStep,
+                String recentQuits
+        ) {
+            this(serverName, playerUuid, playerName, firstDay, lastJoinEpoch, lastQuitEpoch,
+                    lastSessionSecs, totalSessions, totalPlaytimeMins, playStreak, lastQuitReason,
+                    lastQuitContext, lastWorld, lastPingMs, clientBrand, profileFlags,
+                    activeFunnel, activeStep, recentQuits, 0, 0, "");
+        }
     }
 
     public record ResolvedBatch(
@@ -373,8 +402,12 @@ public final class FunnelRepository {
                             + "active_funnel TEXT NOT NULL DEFAULT '',"
                             + "active_step INTEGER NOT NULL DEFAULT 0,"
                             + "recent_quits TEXT NOT NULL DEFAULT '',"
+                            + "gear_score INTEGER NOT NULL DEFAULT 0,"
+                            + "gear_high_count INTEGER NOT NULL DEFAULT 0,"
+                            + "gear_summary TEXT NOT NULL DEFAULT '',"
                             + "PRIMARY KEY (server_id, player_uuid))");
                     st.execute("CREATE INDEX IF NOT EXISTS idx_" + tPlayerSnap + "_name ON " + tPlayerSnap + " (player_name)");
+                    st.execute("CREATE INDEX IF NOT EXISTS idx_" + tPlayerSnap + "_gear ON " + tPlayerSnap + " (server_id, gear_score)");
                 } else {
                     st.execute("CREATE TABLE IF NOT EXISTS " + tDict + " ("
                             + "id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,"
@@ -478,9 +511,13 @@ public final class FunnelRepository {
                             + "active_funnel VARCHAR(64) NOT NULL DEFAULT '',"
                             + "active_step TINYINT UNSIGNED NOT NULL DEFAULT 0,"
                             + "recent_quits VARCHAR(256) NOT NULL DEFAULT '',"
+                            + "gear_score INT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "gear_high_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,"
+                            + "gear_summary VARCHAR(512) NOT NULL DEFAULT '',"
                             + "PRIMARY KEY (server_id, player_uuid),"
                             + "KEY idx_player_name (player_name),"
-                            + "KEY idx_server_quit (server_id, last_quit_epoch))");
+                            + "KEY idx_server_quit (server_id, last_quit_epoch),"
+                            + "KEY idx_server_gear (server_id, gear_score))");
                 }
                 String intCol = sqlite ? "INTEGER NOT NULL DEFAULT 0" : "INT UNSIGNED NOT NULL DEFAULT 0";
                 ensureColumn(conn, st, sqlite, tFunnelDay, "fast_count", intCol);
@@ -489,8 +526,14 @@ public final class FunnelRepository {
                 ensureColumn(conn, st, sqlite, tFunnelDay, "skipped_here", intCol);
                 ensureColumn(conn, st, sqlite, tCohortDay, "d14_returned", intCol);
                 ensureColumn(conn, st, sqlite, tCohortDay, "d30_returned", intCol);
+                ensureColumn(conn, st, sqlite, tPlayerSnap, "gear_score", intCol);
+                ensureColumn(conn, st, sqlite, tPlayerSnap, "gear_high_count",
+                        sqlite ? "INTEGER NOT NULL DEFAULT 0" : "SMALLINT UNSIGNED NOT NULL DEFAULT 0");
+                ensureColumn(conn, st, sqlite, tPlayerSnap, "gear_summary",
+                        sqlite ? "TEXT NOT NULL DEFAULT ''" : "VARCHAR(512) NOT NULL DEFAULT ''");
                 if (!sqlite) {
                     ensureIntUnsignedColumns(conn, st);
+                    ensureMysqlIndex(conn, st, tPlayerSnap, "idx_server_gear", "(server_id, gear_score)");
                 }
             }
         });
@@ -556,6 +599,28 @@ public final class FunnelRepository {
         }
         if (!exists) {
             st.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + columnDef);
+        }
+    }
+
+    private static void ensureMysqlIndex(
+            Connection conn,
+            Statement st,
+            String table,
+            String indexName,
+            String columnsSql
+    ) throws SQLException {
+        boolean exists = false;
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.STATISTICS "
+                        + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?")) {
+            ps.setString(1, table);
+            ps.setString(2, indexName);
+            try (ResultSet rs = ps.executeQuery()) {
+                exists = rs.next() && rs.getInt(1) > 0;
+            }
+        }
+        if (!exists) {
+            st.execute("ALTER TABLE " + table + " ADD INDEX " + indexName + " " + columnsSql);
         }
     }
 
@@ -1384,8 +1449,9 @@ public final class FunnelRepository {
         String sql = sqlite
                 ? "INSERT INTO " + tPlayerSnap + " (server_id, player_uuid, player_name, first_day, last_join_epoch, last_quit_epoch, "
                 + "last_session_secs, total_sessions, total_playtime_mins, play_streak, last_quit_reason, last_quit_context, "
-                + "last_world, last_ping_ms, client_brand, profile_flags, active_funnel, active_step, recent_quits) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                + "last_world, last_ping_ms, client_brand, profile_flags, active_funnel, active_step, recent_quits, "
+                + "gear_score, gear_high_count, gear_summary) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON CONFLICT(server_id, player_uuid) DO UPDATE SET "
                 + "player_name = CASE WHEN excluded.player_name <> '' THEN excluded.player_name ELSE player_name END, "
                 + "first_day = CASE WHEN excluded.first_day <> 0 THEN excluded.first_day ELSE first_day END, "
@@ -1407,11 +1473,15 @@ public final class FunnelRepository {
                 + "  WHEN excluded.last_quit_epoch <= 0 OR excluded.recent_quits = '' THEN recent_quits "
                 + "  WHEN recent_quits = '' THEN excluded.recent_quits "
                 + "  WHEN INSTR(recent_quits, CAST(excluded.last_quit_epoch AS TEXT) || '|') = 1 THEN recent_quits "
-                + "  ELSE SUBSTR(excluded.recent_quits || ';' || recent_quits, 1, 256) END"
+                + "  ELSE SUBSTR(excluded.recent_quits || ';' || recent_quits, 1, 256) END, "
+                + "gear_score = CASE WHEN excluded.gear_score > 0 OR excluded.gear_summary <> '' THEN excluded.gear_score ELSE gear_score END, "
+                + "gear_high_count = CASE WHEN excluded.gear_score > 0 OR excluded.gear_summary <> '' THEN excluded.gear_high_count ELSE gear_high_count END, "
+                + "gear_summary = CASE WHEN excluded.gear_summary <> '' OR excluded.gear_score > 0 THEN excluded.gear_summary ELSE gear_summary END"
                 : "INSERT INTO " + tPlayerSnap + " (server_id, player_uuid, player_name, first_day, last_join_epoch, last_quit_epoch, "
                 + "last_session_secs, total_sessions, total_playtime_mins, play_streak, last_quit_reason, last_quit_context, "
-                + "last_world, last_ping_ms, client_brand, profile_flags, active_funnel, active_step, recent_quits) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                + "last_world, last_ping_ms, client_brand, profile_flags, active_funnel, active_step, recent_quits, "
+                + "gear_score, gear_high_count, gear_summary) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON DUPLICATE KEY UPDATE "
                 + "player_name = IF(VALUES(player_name) <> '', VALUES(player_name), player_name), "
                 + "first_day = IF(VALUES(first_day) <> 0, VALUES(first_day), first_day), "
@@ -1433,7 +1503,10 @@ public final class FunnelRepository {
                 + "  WHEN VALUES(last_quit_epoch) <= 0 OR VALUES(recent_quits) = '' THEN recent_quits "
                 + "  WHEN recent_quits = '' THEN VALUES(recent_quits) "
                 + "  WHEN LOCATE(CONCAT(VALUES(last_quit_epoch), '|'), recent_quits) = 1 THEN recent_quits "
-                + "  ELSE LEFT(CONCAT(VALUES(recent_quits), ';', recent_quits), 256) END";
+                + "  ELSE LEFT(CONCAT(VALUES(recent_quits), ';', recent_quits), 256) END, "
+                + "gear_score = IF(VALUES(gear_score) > 0 OR VALUES(gear_summary) <> '', VALUES(gear_score), gear_score), "
+                + "gear_high_count = IF(VALUES(gear_score) > 0 OR VALUES(gear_summary) <> '', VALUES(gear_high_count), gear_high_count), "
+                + "gear_summary = IF(VALUES(gear_summary) <> '' OR VALUES(gear_score) > 0, VALUES(gear_summary), gear_summary)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             for (PlayerSnapBatchItem item : items) {
                 Counters.PlayerSnapData d = item.data();
@@ -1456,6 +1529,9 @@ public final class FunnelRepository {
                 ps.setString(17, truncate(d.activeFunnel(), 64));
                 ps.setInt(18, Math.max(0, Math.min(255, d.activeStep())));
                 ps.setString(19, truncate(d.recentQuits(), 256));
+                ps.setInt(20, Math.max(0, Math.min(99_999, d.gearScore())));
+                ps.setInt(21, Math.max(0, Math.min(65535, d.gearHighCount())));
+                ps.setString(22, truncate(d.gearSummary(), 512));
                 ps.addBatch();
             }
             ps.executeBatch();
@@ -1477,7 +1553,8 @@ public final class FunnelRepository {
                     "SELECT sd.name AS server_name, p.player_uuid, p.player_name, p.first_day, p.last_join_epoch, "
                     + "p.last_quit_epoch, p.last_session_secs, p.total_sessions, p.total_playtime_mins, "
                     + "p.play_streak, p.last_quit_reason, p.last_quit_context, p.last_world, p.last_ping_ms, "
-                    + "p.client_brand, p.profile_flags, p.active_funnel, p.active_step, p.recent_quits "
+                    + "p.client_brand, p.profile_flags, p.active_funnel, p.active_step, p.recent_quits, "
+                    + "p.gear_score, p.gear_high_count, p.gear_summary "
                     + "FROM " + tPlayerSnap + " p "
                     + "JOIN " + tDict + " sd ON sd.id = p.server_id AND sd.kind = " + KIND_SERVER + " "
                     + "WHERE (LOWER(p.player_name) = ? OR p.player_uuid = ?)");
@@ -1513,7 +1590,10 @@ public final class FunnelRepository {
                                 rs.getInt("profile_flags"),
                                 rs.getString("active_funnel"),
                                 rs.getInt("active_step"),
-                                rs.getString("recent_quits")
+                                rs.getString("recent_quits"),
+                                rs.getInt("gear_score"),
+                                rs.getInt("gear_high_count"),
+                                rs.getString("gear_summary")
                         ));
                     }
                 }

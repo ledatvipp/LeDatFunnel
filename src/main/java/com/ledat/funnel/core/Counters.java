@@ -66,8 +66,34 @@ public final class Counters {
             int profileFlags,
             String activeFunnel,
             int activeStep,
-            String recentQuits
+            String recentQuits,
+            int gearScore,
+            int gearHighCount,
+            String gearSummary
     ) {
+        public PlayerSnapData(
+                String playerName,
+                int firstDay,
+                long lastJoinEpoch,
+                long lastQuitEpoch,
+                int lastSessionSecs,
+                int totalSessions,
+                int totalPlaytimeMins,
+                int playStreak,
+                int lastQuitReason,
+                String lastQuitContext,
+                String lastWorld,
+                int lastPingMs,
+                String clientBrand,
+                int profileFlags,
+                String activeFunnel,
+                int activeStep,
+                String recentQuits
+        ) {
+            this(playerName, firstDay, lastJoinEpoch, lastQuitEpoch, lastSessionSecs, totalSessions,
+                    totalPlaytimeMins, playStreak, lastQuitReason, lastQuitContext, lastWorld, lastPingMs,
+                    clientBrand, profileFlags, activeFunnel, activeStep, recentQuits, 0, 0, "");
+        }
     }
 
     public record FunnelDelta(
@@ -696,6 +722,13 @@ public final class Counters {
                         new PlayerSnapshotCodec.RecentQuit(quitEpoch, sessSecs, quitReason, next.lastWorld(), quitCtx));
             }
         }
+        boolean nextHasGear = next.gearScore() > 0 || (next.gearSummary() != null && !next.gearSummary().isBlank());
+        int mergedGearScore = nextHasGear ? next.gearScore() : prev.gearScore();
+        int mergedGearHighCount = nextHasGear ? next.gearHighCount() : prev.gearHighCount();
+        String mergedGearSummary = nextHasGear
+                ? (next.gearSummary() != null ? next.gearSummary() : "")
+                : (prev.gearSummary() != null ? prev.gearSummary() : "");
+
         return new PlayerSnapData(
                 (next.playerName() != null && !next.playerName().isBlank()) ? next.playerName() : prev.playerName(),
                 next.firstDay() != 0 ? next.firstDay() : prev.firstDay(),
@@ -713,7 +746,10 @@ public final class Counters {
                 next.profileFlags() | prev.profileFlags(),
                 (next.activeFunnel() != null && !next.activeFunnel().isBlank()) ? next.activeFunnel() : prev.activeFunnel(),
                 Math.max(0, next.activeStep()),
-                mergedQuits != null ? mergedQuits : ""
+                mergedQuits != null ? mergedQuits : "",
+                mergedGearScore,
+                mergedGearHighCount,
+                mergedGearSummary
         );
     }
 

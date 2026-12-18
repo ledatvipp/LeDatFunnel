@@ -199,6 +199,11 @@ public final class TrackingService {
         boolean pvpCombatRecorded;
         boolean pveCombatRecorded;
         boolean pdcDirty;
+        volatile String primaryRankGroup = "";
+        volatile long chuyenXuApplied = -1L;
+        volatile int gearScore = 0;
+        volatile int gearHighCount = 0;
+        volatile String gearSummaryJson = "";
 
         SessionState(UUID playerId, String playerNameLower, long joinEpochSec, String joinWorldName, double joinX, double joinZ,
                      boolean newPlayer, boolean legacyVeteran, int firstDay, int retentionMask, int today,
@@ -757,7 +762,10 @@ public final class TrackingService {
                             session.profileFlags,
                             session.activeFunnelFullName != null ? session.activeFunnelFullName : "",
                             session.activeStep,
-                            quitToken
+                            quitToken,
+                            session.gearScore,
+                            session.gearHighCount,
+                            session.gearSummaryJson != null ? session.gearSummaryJson : ""
                     ));
         }
 
@@ -1592,10 +1600,17 @@ public final class TrackingService {
     }
 
     private void inspectAndRecordEquipment(Player player, SessionState session) {
-        EquipmentPdcInspector.EquipmentSnapshot snap = EquipmentPdcInspector.inspectPlayerEquipment(player);
+        EquipmentPdcInspector.PlayerGearProfile profile = EquipmentPdcInspector.inspectPlayerGearProfile(player);
+        EquipmentPdcInspector.EquipmentSnapshot snap = profile.aggregateSnapshot();
         for (EquipmentPdcInspector.InspectedGear gear : snap.gears()) {
             if (session.recordedEquipmentThisSession.add(gear.key())) {
                 recordFeature(player, gear.key(), FeatureKind.ADOPTION, gear.dictMeta());
+            }
+        }
+        for (EquipmentPdcInspector.ScoredGearItem topItem : profile.topItems()) {
+            EquipmentPdcInspector.InspectedGear g = topItem.gear();
+            if (session.recordedEquipmentThisSession.add(g.key())) {
+                recordFeature(player, g.key(), FeatureKind.ADOPTION, g.dictMeta());
             }
         }
         for (EquipmentPdcInspector.InspectedGear mod : snap.modifiers()) {
@@ -1608,6 +1623,62 @@ public final class TrackingService {
             for (EquipmentPdcInspector.InspectedGear pdcSig : EquipmentPdcInspector.inspectPlayerPdcSignals(player)) {
                 recordFeature(player, pdcSig.key(), FeatureKind.ADOPTION, pdcSig.dictMeta());
             }
+        }
+
+        long pointsBalance = readPointsBalanceSafely(player.getUniqueId());
+        String summary = EquipmentPdcInspector.encodePlayerGearSummary(
+                profile,
+                session.primaryRankGroup,
+                pointsBalance,
+                session.chuyenXuApplied
+        );
+        int nextScore = profile.totalScore();
+        int nextHigh = profile.highTierCount();
+        boolean changed = nextScore != session.gearScore
+                || nextHigh != session.gearHighCount
+                || !summary.equals(session.gearSummaryJson);
+        session.gearScore = nextScore;
+        session.gearHighCount = nextHigh;
+        session.gearSummaryJson = summary;
+
+        if (changed && (nextScore > 0 || !summary.isEmpty())) {
+            emitJoinSnapshot(player, session, config, session.currentWorldName);
+        }
+    }
+
+    private long readPointsBalanceSafely(UUID playerId) {
+        if (playerId == null) {
+            return -1L;
+        }
+        java.util.function.Function<UUID, Long> supplier = this.pointsBalanceSupplier;
+        if (supplier == null) {
+            return -1L;
+        }
+        try {
+            Long bal = supplier.apply(playerId);
+            return (bal != null && bal >= 0L) ? bal : -1L;
+        } catch (Throwable ignored) {
+            return -1L;
+        }
+    }
+
+    public void updatePlayerRankGroup(Player player, String groupName) {
+        if (player == null || groupName == null || groupName.isBlank()) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session != null) {
+            session.primaryRankGroup = groupName.trim().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    public void updatePlayerChuyenXuApplied(Player player, long appliedAmount) {
+        if (player == null) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session != null) {
+            session.chuyenXuApplied = Math.max(0L, appliedAmount);
         }
     }
 
@@ -2652,7 +2723,10 @@ public final class TrackingService {
                         session.profileFlags,
                         session.activeFunnelFullName != null ? session.activeFunnelFullName : "",
                         session.activeStep,
-                        ""
+                        "",
+                        session.gearScore,
+                        session.gearHighCount,
+                        session.gearSummaryJson != null ? session.gearSummaryJson : ""
                 ));
     }
 

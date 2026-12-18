@@ -265,6 +265,7 @@ public final class LuckPermsHook implements PluginHook {
                 return;
             }
             recordedSessionGroup.put(player.getUniqueId(), cleanGroup);
+            ctx.tracking().updatePlayerRankGroup(player, cleanGroup);
 
             RankCategory cat = RankAnalyticsClassifier.classifyCategory(cleanGroup);
             CatalogEntry catalogEntry = ctx.tracking().menuCatalog().lookupByLpGroup(cleanGroup);
@@ -321,6 +322,7 @@ public final class LuckPermsHook implements PluginHook {
         }
         String cleanGroup = FeatureRegistry.sanitizeKey(group);
         recordedSessionGroup.put(player.getUniqueId(), cleanGroup);
+        ctx.tracking().updatePlayerRankGroup(player, cleanGroup);
         ctx.tracking().markRankPurchased(player, cleanGroup);
 
         String featureKey = FeatureRegistry.sanitizeKey("lp_rank:" + cleanGroup);

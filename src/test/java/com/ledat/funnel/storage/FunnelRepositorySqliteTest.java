@@ -175,11 +175,12 @@ class FunnelRepositorySqliteTest {
                         "zonecluck", 20_785, 1_796_000_000L, 1_796_000_250L, 250, 4, 140, 2,
                         QuitReasonCode.QUIT_AFTER_PVE_DEATH.id(), "death_loop_pve", "world_1", 68,
                         "client:lunar", 0b101, "survival:skyrng_onboard", 3,
-                        "1796000250|250|4|world_1|death_loop_pve"
+                        "1796000250|250|4|world_1|death_loop_pve",
+                        285, 3, "{\"v\":1,\"rk\":\"default\",\"cx\":0,\"ic\":3,\"leg\":2,\"it\":[{\"k\":\"equip:legendary:blood_dragon\",\"s\":110,\"r\":4}]}"
                 )))
         )).get();
 
-        // Rejoin: lastQuitEpoch = 0 -> must preserve lastQuitReason=4, lastQuitContext="death_loop_pve", recentQuits
+        // Rejoin: lastQuitEpoch = 0 & gearScore = 0 -> must preserve lastQuitReason=4, recentQuits, and gearScore=285
         repo.flushBatch(new ResolvedBatch(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(new PlayerSnapBatchItem(server.id(), zoneUuid, new Counters.PlayerSnapData(
@@ -200,6 +201,9 @@ class FunnelRepositorySqliteTest {
         assertEquals(5, row.totalSessions());
         assertEquals(4, row.activeStep());
         assertEquals("1796000250|250|4|world_1|death_loop_pve", row.recentQuits());
+        assertEquals(285, row.gearScore());
+        assertEquals(3, row.gearHighCount());
+        assertTrue(row.gearSummary().contains("equip:legendary:blood_dragon"));
 
         assertEquals(1, repo.queryPlayerSnapshots(zoneUuid, server.id()).get().size());
 

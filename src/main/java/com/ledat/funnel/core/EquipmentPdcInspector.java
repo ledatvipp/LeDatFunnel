@@ -36,6 +36,11 @@ public final class EquipmentPdcInspector {
     private static final int MAX_ENCHANTS = 8;
     private static final int MAX_PDC_PROG_SIGNALS = 6;
 
+    public static final int MAX_PROFILE_TOP_ITEMS = 6;
+    public static final int MAX_GEAR_SUMMARY_LEN = 512;
+    public static final int HIGH_TIER_SCORE_THRESHOLD = 46;
+    public static final int LEGENDARY_SCORE_THRESHOLD = 72;
+
     private static final LegacyComponentSerializer AMPERSAND_HEX_SERIALIZER =
             LegacyComponentSerializer.builder()
                     .character('&')
@@ -53,6 +58,30 @@ public final class EquipmentPdcInspector {
     }
 
     public record EquipmentSnapshot(List<InspectedGear> gears, List<InspectedGear> modifiers) {
+    }
+
+    public record ScoredGearItem(
+            InspectedGear gear,
+            int itemScore,
+            int rarityTier,
+            String slotGroup,
+            int quantity,
+            List<String> modifiers
+    ) {
+    }
+
+    public record PlayerGearProfile(
+            int totalScore,
+            int highTierCount,
+            int legendaryCount,
+            int modifiedCount,
+            int trackedItemCount,
+            List<ScoredGearItem> topItems,
+            EquipmentSnapshot aggregateSnapshot
+    ) {
+        public static PlayerGearProfile empty() {
+            return new PlayerGearProfile(0, 0, 0, 0, 0, List.of(), new EquipmentSnapshot(List.of(), List.of()));
+        }
     }
 
     private static final Set<String> IGNORED_PDC_NAMESPACES = Set.of(
@@ -250,6 +279,232 @@ public final class EquipmentPdcInspector {
         }
 
         return new EquipmentSnapshot(List.copyOf(gears.values()), List.copyOf(modifiers.values()));
+    }
+
+    /**
+     * TPS-safe player gear auditor: scans equipped armor, main hand, off-hand, and storage inventory,
+     * scoring notable/high-tier items without retaining full inventory spam or hitting main-thread TPS.
+     */
+    public static PlayerGearProfile inspectPlayerGearProfile(Player player) {
+        if (player == null) {
+            return PlayerGearProfile.empty();
+        }
+        EntityEquipment eq = player.getEquipment();
+        if (eq == null) {
+            return PlayerGearProfile.empty();
+        }
+        PlayerInventory inv = player.getInventory();
+        int heldSlot = inv.getHeldItemSlot();
+
+        List<ScoredGearItem> rawItems = new ArrayList<>(12);
+        List<InspectedGear> extraModifiers = new ArrayList<>(8);
+
+        ItemStack[] armor = eq.getArmorContents();
+        if (armor != null) {
+            for (ItemStack piece : armor) {
+                ScoredGearItem scored = scoreItemStack(piece, "armor", false, extraModifiers);
+                if (scored != null) {
+                    rawItems.add(scored);
+                }
+            }
+        }
+
+        ScoredGearItem mainScored = scoreItemStack(eq.getItemInMainHand(), "weapon", false, extraModifiers);
+        if (mainScored != null) {
+            rawItems.add(mainScored);
+        }
+
+        ScoredGearItem offScored = scoreItemStack(eq.getItemInOffHand(), "offhand", false, extraModifiers);
+        if (offScored != null) {
+            rawItems.add(offScored);
+        }
+
+        ItemStack[] storage = inv.getStorageContents();
+        for (int slot = 0; slot < storage.length; slot++) {
+            if (slot == heldSlot) {
+                continue;
+            }
+            ItemStack item = storage[slot];
+            if (item == null || item.getType().isAir()) {
+                continue;
+            }
+            String matName = item.getType().name();
+            if (!item.hasItemMeta() && !isTrackedWeaponOrTool(matName) && !isArmorPiece(matName)) {
+                continue;
+            }
+            ScoredGearItem scored = scoreItemStack(item, "inventory", true, extraModifiers);
+            if (scored != null) {
+                rawItems.add(scored);
+            }
+        }
+
+        return buildGearProfile(rawItems, extraModifiers);
+    }
+
+    private static ScoredGearItem scoreItemStack(
+            ItemStack item,
+            String slotGroup,
+            boolean inventoryOnlyHighValue,
+            List<InspectedGear> modifierSink
+    ) {
+        if (item == null) {
+            return null;
+        }
+        Material mat = item.getType();
+        if (mat == null || mat.isAir()) {
+            return null;
+        }
+        ExtractedItemData data = extractItemData(item, true);
+        ScoredGearItem scored = scoreRawItem(
+                mat.name(),
+                data.plainName(),
+                data.legacyColoredName(),
+                data.loreLines(),
+                data.enchants(),
+                data.customModelData(),
+                data.keyStrings(),
+                data.pdcStrings(),
+                data.pdcNumbers(),
+                slotGroup
+        );
+        if (scored == null) {
+            return null;
+        }
+        if (inventoryOnlyHighValue && data.keyStrings().isEmpty() && scored.itemScore() < 16) {
+            return null;
+        }
+        if (modifierSink != null && !scored.modifiers().isEmpty()) {
+            for (String modKey : scored.modifiers()) {
+                InspectedGear modGear = modifierGearForCode(modKey);
+                if (modGear != null) {
+                    modifierSink.add(modGear);
+                }
+            }
+        }
+        return scored;
+    }
+
+    private record ExtractedItemData(
+            String plainName,
+            String legacyColoredName,
+            List<String> loreLines,
+            List<String> enchants,
+            int customModelData,
+            List<String> keyStrings,
+            Map<String, String> pdcStrings,
+            Map<String, Long> pdcNumbers
+    ) {
+    }
+
+    private static ExtractedItemData extractItemData(ItemStack item, boolean readNumericPdc) {
+        String plainName = "";
+        String legacyColoredName = "";
+        List<String> loreLines = List.of();
+        List<String> enchants = List.of();
+        int customModelData = 0;
+        List<String> keyStrings = List.of();
+        Map<String, String> pdcStrings = Map.of();
+        Map<String, Long> pdcNumbers = Map.of();
+
+        if (item.hasItemMeta()) {
+            ItemMeta meta = item.getItemMeta();
+            if (meta != null) {
+                Component dnComp = meta.displayName();
+                if (meta.hasDisplayName() && dnComp != null) {
+                    plainName = PlainTextComponentSerializer.plainText().serialize(dnComp);
+                    legacyColoredName = truncateLabel(serializeLegacyColored(dnComp), 140);
+                }
+                List<Component> loreComps = meta.lore();
+                if (meta.hasLore() && loreComps != null && !loreComps.isEmpty()) {
+                    int cap = Math.min(MAX_LORE_LINES, loreComps.size());
+                    List<String> extracted = new ArrayList<>(cap);
+                    for (int i = 0; i < cap; i++) {
+                        Component lc = loreComps.get(i);
+                        if (lc == null) {
+                            continue;
+                        }
+                        String line = serializeLegacyColored(lc).trim();
+                        if (line.length() > MAX_LORE_LINE_LEN) {
+                            line = line.substring(0, MAX_LORE_LINE_LEN).trim();
+                        }
+                        extracted.add(line);
+                    }
+                    loreLines = extracted;
+                }
+                customModelData = readCustomModelData(meta);
+
+                Map<Enchantment, Integer> enchMap = meta.getEnchants();
+                if (enchMap != null && !enchMap.isEmpty()) {
+                    enchants = formatEnchants(enchMap);
+                }
+
+                PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                Set<NamespacedKey> keys = pdc.getKeys();
+                if (!keys.isEmpty()) {
+                    List<String> rawKeys = new ArrayList<>(keys.size());
+                    Map<String, String> strMap = new LinkedHashMap<>();
+                    Map<String, Long> numMap = readNumericPdc ? new LinkedHashMap<>() : null;
+                    for (NamespacedKey nk : keys) {
+                        String full = nk.getNamespace().toLowerCase(Locale.ROOT) + ":" + nk.getKey().toLowerCase(Locale.ROOT);
+                        rawKeys.add(full);
+                        if (isRelevantStringValueKey(full) && pdc.has(nk, PersistentDataType.STRING)) {
+                            String val = pdc.get(nk, PersistentDataType.STRING);
+                            if (val != null && !val.isBlank()) {
+                                strMap.put(full, val.trim());
+                            }
+                        }
+                        if (numMap != null && isGearNumericPdcKey(nk.getKey())) {
+                            Number num = readNumericPdcValue(pdc, nk);
+                            if (num != null) {
+                                long v = num.longValue();
+                                if (v > 0L && v < 1_000_000_000L) {
+                                    numMap.put(full, v);
+                                }
+                            }
+                        }
+                    }
+                    keyStrings = rawKeys;
+                    pdcStrings = strMap;
+                    if (numMap != null) {
+                        pdcNumbers = numMap;
+                    }
+                }
+            }
+        }
+        if (enchants.isEmpty() && !item.getEnchantments().isEmpty()) {
+            enchants = formatEnchants(item.getEnchantments());
+        }
+        return new ExtractedItemData(plainName, legacyColoredName, loreLines, enchants, customModelData, keyStrings, pdcStrings, pdcNumbers);
+    }
+
+    private static boolean isGearNumericPdcKey(String keyName) {
+        if (keyName == null || keyName.isBlank()) {
+            return false;
+        }
+        String k = keyName.toLowerCase(Locale.ROOT);
+        return k.contains("level")
+                || k.contains("lvl")
+                || k.contains("tier")
+                || k.contains("star")
+                || k.contains("upgrade")
+                || k.contains("enhance")
+                || k.contains("refine")
+                || k.contains("quality");
+    }
+
+    private static InspectedGear modifierGearForCode(String code) {
+        if (code == null) return null;
+        return switch (code) {
+            case "recombobulated" -> new InspectedGear("equip:mod:recombobulated", "Trang bị đã Recombobulate");
+            case "runed" -> new InspectedGear("equip:mod:runed", "Trang bị đã gắn Rune");
+            case "upgraded" -> new InspectedGear("equip:mod:upgraded", "Trang bị đã cường hóa");
+            case "soulbound" -> new InspectedGear("equip:mod:soulbound", "Trang bị đã Khóa linh hồn");
+            case "starred" -> new InspectedGear("equip:mod:starred", "Trang bị đã Đột phá Sao");
+            case "charmed" -> new InspectedGear("equip:mod:charmed", "Trang bị gắn Charm / Linh hồn");
+            case "custom_enchanted" -> new InspectedGear("equip:mod:custom_enchanted", "Trang bị có Phù phép Đặc biệt");
+            case "legendary_tier" -> new InspectedGear("equip:mod:legendary_tier", "Vũ khí Huyền Thoại có Bậc/Cấp");
+            default -> null;
+        };
     }
 
     /**
@@ -463,79 +718,16 @@ public final class EquipmentPdcInspector {
         if (mat == null || mat.isAir()) {
             return;
         }
-        String plainName = "";
-        String legacyColoredName = "";
-        List<String> loreLines = List.of();
-        List<String> enchants = List.of();
-        int customModelData = 0;
-        List<String> keyStrings = List.of();
-        Map<String, String> pdcStrings = Map.of();
-
-        if (item.hasItemMeta()) {
-            ItemMeta meta = item.getItemMeta();
-            if (meta != null) {
-                Component dnComp = meta.displayName();
-                if (meta.hasDisplayName() && dnComp != null) {
-                    plainName = PlainTextComponentSerializer.plainText().serialize(dnComp);
-                    legacyColoredName = truncateLabel(serializeLegacyColored(dnComp), 140);
-                }
-                List<Component> loreComps = meta.lore();
-                if (meta.hasLore() && loreComps != null && !loreComps.isEmpty()) {
-                    int cap = Math.min(MAX_LORE_LINES, loreComps.size());
-                    List<String> extracted = new ArrayList<>(cap);
-                    for (int i = 0; i < cap; i++) {
-                        Component lc = loreComps.get(i);
-                        if (lc == null) {
-                            continue;
-                        }
-                        String line = serializeLegacyColored(lc).trim();
-                        if (line.length() > MAX_LORE_LINE_LEN) {
-                            line = line.substring(0, MAX_LORE_LINE_LEN).trim();
-                        }
-                        extracted.add(line);
-                    }
-                    loreLines = extracted;
-                }
-                customModelData = readCustomModelData(meta);
-
-                Map<Enchantment, Integer> enchMap = meta.getEnchants();
-                if (enchMap != null && !enchMap.isEmpty()) {
-                    enchants = formatEnchants(enchMap);
-                }
-
-                PersistentDataContainer pdc = meta.getPersistentDataContainer();
-                Set<NamespacedKey> keys = pdc.getKeys();
-                if (!keys.isEmpty()) {
-                    List<String> rawKeys = new ArrayList<>(keys.size());
-                    Map<String, String> strMap = new LinkedHashMap<>();
-                    for (NamespacedKey nk : keys) {
-                        String full = nk.getNamespace().toLowerCase(Locale.ROOT) + ":" + nk.getKey().toLowerCase(Locale.ROOT);
-                        rawKeys.add(full);
-                        if (isRelevantStringValueKey(full) && pdc.has(nk, PersistentDataType.STRING)) {
-                            String val = pdc.get(nk, PersistentDataType.STRING);
-                            if (val != null && !val.isBlank()) {
-                                strMap.put(full, val.trim());
-                            }
-                        }
-                    }
-                    keyStrings = rawKeys;
-                    pdcStrings = strMap;
-                }
-            }
-        }
-        if (enchants.isEmpty() && !item.getEnchantments().isEmpty()) {
-            enchants = formatEnchants(item.getEnchantments());
-        }
-
+        ExtractedItemData data = extractItemData(item, false);
         EquipmentSnapshot snap = inspectRawItem(
                 mat.name(),
-                plainName,
-                legacyColoredName,
-                loreLines,
-                enchants,
-                customModelData,
-                keyStrings,
-                pdcStrings,
+                data.plainName(),
+                data.legacyColoredName(),
+                data.loreLines(),
+                data.enchants(),
+                data.customModelData(),
+                data.keyStrings(),
+                data.pdcStrings(),
                 slotGroup
         );
         for (InspectedGear g : snap.gears()) {
@@ -927,6 +1119,411 @@ public final class EquipmentPdcInspector {
         }
 
         return new EquipmentSnapshot(List.copyOf(gears), List.copyOf(modifiers));
+    }
+
+    /**
+     * Pure item-quality scorer returning a deterministic score (0..160) and rarity tier (1..4).
+     */
+    public static ScoredGearItem scoreRawItem(
+            String materialName,
+            String rawDisplayName,
+            String legacyColoredName,
+            List<String> legacyLoreLines,
+            List<String> enchants,
+            int customModelData,
+            Collection<String> pdcKeysLower,
+            Map<String, String> pdcStringsLower,
+            Map<String, Long> pdcNumbersLower,
+            String slotGroup
+    ) {
+        EquipmentSnapshot snap = inspectRawItem(
+                materialName,
+                rawDisplayName,
+                legacyColoredName,
+                legacyLoreLines,
+                enchants,
+                customModelData,
+                pdcKeysLower,
+                pdcStringsLower,
+                slotGroup
+        );
+        if (snap.gears().isEmpty()) {
+            return null;
+        }
+        InspectedGear primaryGear = snap.gears().get(0);
+        String key = primaryGear.key();
+        String mat = materialName == null ? "" : materialName.trim().toUpperCase(Locale.ROOT);
+
+        int baseScore = computeBaseGearScore(key, mat, pdcKeysLower);
+        int rarityKeywordBonus = computeRarityKeywordBonus(rawDisplayName, legacyLoreLines);
+        List<String> modCodes = extractModifierCodes(snap.modifiers());
+        int modifierBonus = computeModifierScore(modCodes);
+        int pdcNumBonus = computeNumericPdcBonus(pdcNumbersLower);
+        int enchantBonus = computeEnchantBonus(enchants);
+
+        int itemScore = Math.max(1, Math.min(160,
+                baseScore + rarityKeywordBonus + modifierBonus + pdcNumBonus + enchantBonus));
+        int rarityTier = itemScore >= LEGENDARY_SCORE_THRESHOLD ? 4
+                : itemScore >= HIGH_TIER_SCORE_THRESHOLD ? 3
+                : itemScore >= 24 ? 2 : 1;
+
+        String cleanSlot = normalizeSlotGroup(slotGroup);
+        return new ScoredGearItem(primaryGear, itemScore, rarityTier, cleanSlot, 1, modCodes);
+    }
+
+    /**
+     * Pure profile aggregator: deduplicates items by key, merges quantities, ranks top items,
+     * and computes total gear power + high-tier / legendary counts.
+     */
+    public static PlayerGearProfile buildGearProfile(
+            List<ScoredGearItem> rawItems,
+            List<InspectedGear> extraModifiers
+    ) {
+        if ((rawItems == null || rawItems.isEmpty()) && (extraModifiers == null || extraModifiers.isEmpty())) {
+            return PlayerGearProfile.empty();
+        }
+        Map<String, ScoredGearItem> merged = new LinkedHashMap<>();
+        Map<String, InspectedGear> uniqueMods = new LinkedHashMap<>();
+        if (extraModifiers != null) {
+            for (InspectedGear m : extraModifiers) {
+                if (m != null && m.key() != null && !m.key().isBlank()) {
+                    uniqueMods.putIfAbsent(m.key(), m);
+                }
+            }
+        }
+        if (rawItems != null) {
+            for (ScoredGearItem item : rawItems) {
+                if (item == null || item.gear() == null || item.gear().key() == null) {
+                    continue;
+                }
+                for (String code : item.modifiers()) {
+                    InspectedGear mg = modifierGearForCode(code);
+                    if (mg != null) {
+                        uniqueMods.putIfAbsent(mg.key(), mg);
+                    }
+                }
+                merged.compute(item.gear().key(), (ignored, prev) -> {
+                    if (prev == null) {
+                        return new ScoredGearItem(
+                                item.gear(),
+                                item.itemScore(),
+                                item.rarityTier(),
+                                normalizeSlotGroup(item.slotGroup()),
+                                Math.max(1, Math.min(99, item.quantity())),
+                                item.modifiers()
+                        );
+                    }
+                    int nextQty = Math.min(99, prev.quantity() + Math.max(1, item.quantity()));
+                    ScoredGearItem best = item.itemScore() > prev.itemScore() ? item : prev;
+                    String preferredSlot = !"inventory".equals(prev.slotGroup()) ? prev.slotGroup() : item.slotGroup();
+                    InspectedGear richerGear = preferRicherGear(prev.gear(), item.gear());
+                    return new ScoredGearItem(
+                            richerGear,
+                            best.itemScore(),
+                            Math.max(prev.rarityTier(), item.rarityTier()),
+                            normalizeSlotGroup(preferredSlot),
+                            nextQty,
+                            best.modifiers().size() >= prev.modifiers().size() ? best.modifiers() : prev.modifiers()
+                    );
+                });
+            }
+        }
+
+        if (merged.isEmpty()) {
+            return new PlayerGearProfile(
+                    0, 0, 0, 0, 0, List.of(),
+                    new EquipmentSnapshot(List.of(), List.copyOf(uniqueMods.values()))
+            );
+        }
+
+        long totalScoreLong = 0L;
+        int highTierCount = 0;
+        int legendaryCount = 0;
+        int modifiedCount = 0;
+        int trackedItemCount = 0;
+
+        for (ScoredGearItem item : merged.values()) {
+            int qty = Math.max(1, item.quantity());
+            trackedItemCount += qty;
+            int duplicateBonus = qty > 1 ? Math.min(30, (int) Math.round((qty - 1) * item.itemScore() * 0.35)) : 0;
+            totalScoreLong += item.itemScore() + duplicateBonus;
+            if (item.rarityTier() >= 3) {
+                highTierCount += qty;
+            }
+            if (item.rarityTier() >= 4) {
+                legendaryCount += qty;
+            }
+            if (!item.modifiers().isEmpty()) {
+                modifiedCount += qty;
+            }
+        }
+
+        int totalScore = (int) Math.min(99_999L, totalScoreLong);
+        List<ScoredGearItem> sorted = new ArrayList<>(merged.values());
+        sorted.sort((a, b) -> {
+            int cmp = Integer.compare(b.itemScore(), a.itemScore());
+            if (cmp != 0) return cmp;
+            cmp = Integer.compare(b.rarityTier(), a.rarityTier());
+            if (cmp != 0) return cmp;
+            return Integer.compare(b.quantity(), a.quantity());
+        });
+
+        List<ScoredGearItem> topItems = sorted.size() > MAX_PROFILE_TOP_ITEMS
+                ? List.copyOf(sorted.subList(0, MAX_PROFILE_TOP_ITEMS))
+                : List.copyOf(sorted);
+
+        List<InspectedGear> allGears = new ArrayList<>(merged.size());
+        for (ScoredGearItem item : sorted) {
+            allGears.add(item.gear());
+        }
+        return new PlayerGearProfile(
+                totalScore,
+                highTierCount,
+                legendaryCount,
+                modifiedCount,
+                trackedItemCount,
+                topItems,
+                new EquipmentSnapshot(List.copyOf(allGears), List.copyOf(uniqueMods.values()))
+        );
+    }
+
+    /**
+     * Serializes a player's gear profile + rank/economy hints into a compact JSON string strictly bounded at
+     * {@value #MAX_GEAR_SUMMARY_LEN} chars for {@code fn_player_snapshot.gear_summary}.
+     */
+    public static String encodePlayerGearSummary(
+            PlayerGearProfile profile,
+            String rankGroup,
+            long pointsBalance,
+            long chuyenXuApplied
+    ) {
+        if (profile == null || (profile.totalScore() <= 0 && profile.topItems().isEmpty())) {
+            return "";
+        }
+        List<ScoredGearItem> top = profile.topItems();
+        for (int limit = top.size(); limit >= 0; limit--) {
+            String candidate = serializeGearSummaryJson(
+                    profile,
+                    rankGroup,
+                    pointsBalance,
+                    chuyenXuApplied,
+                    limit == 0 ? List.of() : top.subList(0, limit)
+            );
+            if (candidate.length() <= MAX_GEAR_SUMMARY_LEN) {
+                return candidate;
+            }
+        }
+        String minimal = serializeGearSummaryJson(profile, "", -1L, -1L, List.of());
+        return minimal.length() <= MAX_GEAR_SUMMARY_LEN ? minimal : "";
+    }
+
+    private static String serializeGearSummaryJson(
+            PlayerGearProfile profile,
+            String rankGroup,
+            long pointsBalance,
+            long chuyenXuApplied,
+            List<ScoredGearItem> items
+    ) {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append("{\"v\":1");
+        if (rankGroup != null && !rankGroup.isBlank()) {
+            sb.append(",\"rk\":");
+            appendJsonString(sb, truncateLabel(rankGroup.trim().toLowerCase(Locale.ROOT), 24));
+        }
+        if (pointsBalance >= 0L) {
+            sb.append(",\"pts\":").append(pointsBalance);
+        }
+        if (chuyenXuApplied >= 0L) {
+            sb.append(",\"cx\":").append(chuyenXuApplied);
+        }
+        sb.append(",\"ic\":").append(Math.max(0, profile.trackedItemCount()));
+        sb.append(",\"leg\":").append(Math.max(0, profile.legendaryCount()));
+        sb.append(",\"mod\":").append(Math.max(0, profile.modifiedCount()));
+        sb.append(",\"it\":[");
+        for (int i = 0; i < items.size(); i++) {
+            ScoredGearItem it = items.get(i);
+            if (i > 0) sb.append(',');
+            sb.append("{\"k\":");
+            appendJsonString(sb, truncateLabel(it.gear().key(), 64));
+            sb.append(",\"s\":").append(Math.max(0, it.itemScore()));
+            sb.append(",\"r\":").append(Math.max(1, Math.min(4, it.rarityTier())));
+            if (it.quantity() > 1) {
+                sb.append(",\"q\":").append(Math.min(99, it.quantity()));
+            }
+            String sl = shortSlotCode(it.slotGroup());
+            if (!sl.isEmpty()) {
+                sb.append(",\"sl\":");
+                appendJsonString(sb, sl);
+            }
+            sb.append('}');
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    private static String shortSlotCode(String slotGroup) {
+        if (slotGroup == null) return "";
+        return switch (slotGroup) {
+            case "armor" -> "a";
+            case "weapon" -> "w";
+            case "offhand" -> "o";
+            case "inventory" -> "i";
+            default -> "";
+        };
+    }
+
+    private static String normalizeSlotGroup(String slotGroup) {
+        if (slotGroup == null || slotGroup.isBlank()) {
+            return "inventory";
+        }
+        return switch (slotGroup) {
+            case "armor", "weapon", "offhand", "inventory" -> slotGroup;
+            default -> "inventory";
+        };
+    }
+
+    private static int computeBaseGearScore(String key, String mat, Collection<String> pdcKeysLower) {
+        if (key.startsWith("equip:legendary:") || key.startsWith("equip:tool:") && !"equip:tool:ledat_pickaxe".equals(key)
+                && !"equip:tool:netherite_pickaxe".equals(key) && !"equip:tool:diamond_pickaxe".equals(key)
+                && !"equip:tool:iron_pickaxe".equals(key) && !"equip:tool:fishing_rod".equals(key)) {
+            return 42;
+        }
+        if (key.startsWith("equip:mmo:")) {
+            return 34;
+        }
+        if ("equip:tool:ledat_pickaxe".equals(key)) {
+            return 26;
+        }
+        if (key.startsWith("equip:custom:") || (pdcKeysLower != null && !pdcKeysLower.isEmpty() && !key.startsWith("equip:armor:")
+                && !key.startsWith("equip:weapon:") && !key.startsWith("equip:offhand:"))) {
+            return 28;
+        }
+        if (mat.startsWith("NETHERITE_") || "ELYTRA".equals(mat) || "MACE".equals(mat)
+                || "TRIDENT".equals(mat) || "TOTEM_OF_UNDYING".equals(mat)) {
+            return 16;
+        }
+        if (mat.startsWith("DIAMOND_")) {
+            return 10;
+        }
+        return 5;
+    }
+
+    private static int computeRarityKeywordBonus(String rawDisplayName, List<String> legacyLoreLines) {
+        StringBuilder combined = new StringBuilder();
+        if (rawDisplayName != null) {
+            combined.append(MenuEconCatalog.stripColors(rawDisplayName)).append(' ');
+        }
+        if (legacyLoreLines != null) {
+            for (String line : legacyLoreLines) {
+                if (line != null && !line.isBlank()) {
+                    combined.append(MenuEconCatalog.stripColors(line)).append(' ');
+                }
+            }
+        }
+        String text = combined.toString().toLowerCase(Locale.ROOT);
+        if (text.isBlank()) {
+            return 0;
+        }
+        if (containsAnyToken(text, "thần thoại", "mythic", "tối thượng", "vô cực", "huyền thoại", "legendary",
+                "chí tôn", "đế vương", "tiên phẩm", "thần phẩm", "immortal", "divine", "exotic", "relic")) {
+            return 32;
+        }
+        if (containsAnyToken(text, "sử thi", "epic", "cao cấp", "cực phẩm", "thánh phẩm", "tuyệt phẩm", "ultra", "unique")) {
+            return 18;
+        }
+        if (containsAnyToken(text, "hiếm", "rare", "quý", "tinh xảo", "đặc biệt", "special")) {
+            return 8;
+        }
+        return 0;
+    }
+
+    private static boolean containsAnyToken(String text, String... tokens) {
+        for (String t : tokens) {
+            if (text.contains(t)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> extractModifierCodes(List<InspectedGear> modifierGears) {
+        if (modifierGears == null || modifierGears.isEmpty()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>(modifierGears.size());
+        for (InspectedGear mg : modifierGears) {
+            if (mg != null && mg.key() != null && mg.key().startsWith("equip:mod:")) {
+                out.add(mg.key().substring("equip:mod:".length()));
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static int computeModifierScore(List<String> modCodes) {
+        if (modCodes == null || modCodes.isEmpty()) {
+            return 0;
+        }
+        int score = 0;
+        for (String c : modCodes) {
+            score += switch (c) {
+                case "recombobulated" -> 18;
+                case "starred" -> 15;
+                case "legendary_tier" -> 14;
+                case "runed", "charmed" -> 12;
+                case "upgraded", "custom_enchanted" -> 10;
+                case "soulbound" -> 5;
+                default -> 0;
+            };
+        }
+        return score;
+    }
+
+    private static int computeNumericPdcBonus(Map<String, Long> pdcNumbersLower) {
+        if (pdcNumbersLower == null || pdcNumbersLower.isEmpty()) {
+            return 0;
+        }
+        int best = 0;
+        for (Map.Entry<String, Long> e : pdcNumbersLower.entrySet()) {
+            if (e.getValue() == null || e.getValue() <= 0L) {
+                continue;
+            }
+            long clamped = Math.min(100L, e.getValue());
+            String k = e.getKey() == null ? "" : e.getKey().toLowerCase(Locale.ROOT);
+            int weight = (k.contains("tier") || k.contains("star")) ? 4 : 2;
+            best = Math.max(best, (int) Math.min(24L, clamped * weight));
+        }
+        return best;
+    }
+
+    private static int computeEnchantBonus(List<String> enchants) {
+        if (enchants == null || enchants.isEmpty()) {
+            return 0;
+        }
+        int highBonus = 0;
+        for (String e : enchants) {
+            if (e == null || e.isBlank()) continue;
+            if (isHighLevelEnchant(e)) {
+                highBonus += 2;
+            }
+        }
+        return Math.min(18, enchants.size() * 3 + highBonus);
+    }
+
+    private static boolean isHighLevelEnchant(String formattedEnchant) {
+        int space = formattedEnchant.lastIndexOf(' ');
+        if (space < 0 || space + 1 >= formattedEnchant.length()) {
+            return false;
+        }
+        String suffix = formattedEnchant.substring(space + 1).trim();
+        if ("V".equals(suffix) || "VI".equals(suffix) || "VII".equals(suffix)
+                || "VIII".equals(suffix) || "IX".equals(suffix) || "X".equals(suffix)) {
+            return true;
+        }
+        try {
+            return Integer.parseInt(suffix) >= 5;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
     }
 
     private static boolean isCustomItemIdSuffix(String keyPart) {

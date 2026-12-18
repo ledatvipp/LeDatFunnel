@@ -153,19 +153,20 @@ public final class LeDatChuyenXuHook implements PluginHook {
         }
         UUID uuid = player.getUniqueId();
 
-        // Hydrate BIT_PAYER once per session if this player has applied ChuyenXu history on this backend cluster
+        // Hydrate BIT_PAYER & total ChuyenXu applied once per session on this backend cluster
         if (playerTotalApplied != null && checkedPlayers.size() < 4096 && checkedPlayers.add(uuid)) {
             CompletableFuture.runAsync(() -> {
                 try {
                     long applied = (long) playerTotalApplied.invoke(txRepo, backendServerName, uuid);
-                    if (applied > 0L) {
-                        ctx.runOnPlayerMain(uuid, p -> {
+                    ctx.runOnPlayerMain(uuid, p -> {
+                        ctx.tracking().updatePlayerChuyenXuApplied(p, Math.max(0L, applied));
+                        if (applied > 0L) {
                             ctx.tracking().updatePlayerProfile(p, PlayerPdcCodec.BIT_PAYER, 0);
                             ctx.tracking().recordFeature(
                                     p, "chuyenxu_received", FeatureKind.ADOPTION, "Nhận Chuyển Xu vào cụm");
                             triggers.incrementAndGet();
-                        });
-                    }
+                        }
+                    });
                 } catch (Throwable ignored) {
                 }
             });

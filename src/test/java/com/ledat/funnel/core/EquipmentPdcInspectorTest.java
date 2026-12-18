@@ -203,4 +203,71 @@ class EquipmentPdcInspectorTest {
         assertTrue(legendary.gears().get(0).dictMeta().contains("\"s\":\"legendary\""));
         assertTrue(legendary.modifiers().stream().anyMatch(m -> m.key().equals("equip:mod:legendary_tier")));
     }
+
+    @Test
+    void scoresHighTierGearBuildsProfileAndRespectsSummaryCharLimit() {
+        EquipmentPdcInspector.ScoredGearItem vanillaIron = EquipmentPdcInspector.scoreRawItem(
+                "IRON_SWORD",
+                "",
+                "",
+                List.of(),
+                List.of(),
+                0,
+                List.of(),
+                Map.of(),
+                Map.of(),
+                "weapon"
+        );
+        EquipmentPdcInspector.ScoredGearItem mythicSword = EquipmentPdcInspector.scoreRawItem(
+                "NETHERITE_SWORD",
+                "[Thần Thoại] Kiếm Huyết Long",
+                "&#FF5555&l[Thần Thoại] Kiếm Huyết Long",
+                List.of("&6Phẩm chất: &cThần Thoại"),
+                List.of("Sharpness VIII", "Unbreaking V", "Mending"),
+                1088,
+                List.of("ledatlegendaryweapons:weapon_type", "ledatlegendaryweapons:tier", "recombobulator:recomb", "ledatrunes:rune_id"),
+                Map.of("ledatlegendaryweapons:weapon_type", "blood_dragon"),
+                Map.of("ledatlegendaryweapons:tier", 6L),
+                "weapon"
+        );
+        assertTrue(vanillaIron != null && vanillaIron.rarityTier() == 1);
+        assertTrue(mythicSword != null && mythicSword.rarityTier() == 4);
+        assertTrue(mythicSword.itemScore() >= EquipmentPdcInspector.LEGENDARY_SCORE_THRESHOLD);
+        assertTrue(mythicSword.itemScore() > vanillaIron.itemScore() + 60);
+
+        List<EquipmentPdcInspector.ScoredGearItem> items = new java.util.ArrayList<>();
+        items.add(mythicSword);
+        items.add(mythicSword);
+        for (int i = 1; i <= 7; i++) {
+            EquipmentPdcInspector.ScoredGearItem mmo = EquipmentPdcInspector.scoreRawItem(
+                    "NETHERITE_CHESTPLATE",
+                    "[Sử Thi] Giáp Long Vương " + i,
+                    "&5Giáp Long Vương " + i,
+                    List.of("&dCường hóa cao cấp"),
+                    List.of("Protection VI"),
+                    200 + i,
+                    List.of("mmoitems:mmoitems_item_id", "ledatmmoupgrade:upgrade_level"),
+                    Map.of("mmoitems:mmoitems_item_id", "LONG_VUONG_ARMOR_" + i),
+                    Map.of("ledatmmoupgrade:upgrade_level", 2L),
+                    "armor"
+            );
+            items.add(mmo);
+        }
+
+        EquipmentPdcInspector.PlayerGearProfile profile = EquipmentPdcInspector.buildGearProfile(items, List.of());
+        assertEquals(EquipmentPdcInspector.MAX_PROFILE_TOP_ITEMS, profile.topItems().size());
+        assertEquals(9, profile.trackedItemCount());
+        assertEquals(2, profile.legendaryCount());
+        assertTrue(profile.highTierCount() >= 9);
+        assertTrue(profile.totalScore() > 400);
+
+        String summary = EquipmentPdcInspector.encodePlayerGearSummary(profile, "vip_plus", 1250L, 0L);
+        assertTrue(summary.length() > 20);
+        assertTrue(summary.length() <= EquipmentPdcInspector.MAX_GEAR_SUMMARY_LEN);
+        assertTrue(summary.contains("\"rk\":\"vip_plus\""));
+        assertTrue(summary.contains("\"pts\":1250"));
+        assertTrue(summary.contains("\"cx\":0"));
+        assertTrue(summary.contains("\"leg\":2"));
+        assertTrue(summary.contains("equip:legendary:blood_dragon"));
+    }
 }
