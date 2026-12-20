@@ -94,6 +94,17 @@ public final class EquipmentPdcInspector {
             "grimac", "vulcan", "matrix", "spartan", "stellaranticheat", "multiverse-core"
     );
 
+    private static final Set<String> IGNORED_ITEM_PDC_KEY_PARTS = Set.of(
+            "packet_rendered", "rendered_count", "menu_control", "ledathorse_menu_item",
+            "venchants-ui", "recipe_cache_id", "shift_amount", "random_roll_button",
+            "virtual_item_id", "bmminer_setup_wand"
+    );
+
+    private static final Set<String> IGNORED_PLAYER_PDC_KEY_PARTS = Set.of(
+            "fx-mode", "cinematic_camera", "effects_hidden", "effects_nearby_hidden",
+            "wings_hidden", "orbit_opt_out", "orbit_nearby_opt_out"
+    );
+
     private static final List<String> TRUSTED_ECOSYSTEM_PREFIXES = List.of(
             "ledat",
             "turtle",
@@ -103,6 +114,8 @@ public final class EquipmentPdcInspector {
             "minebox",
             "bm-",
             "bm_",
+            "bmsoul",
+            "bmboss",
             "bf-",
             "bf_",
             "blockfruit",
@@ -116,6 +129,11 @@ public final class EquipmentPdcInspector {
             "genlevel",
             "genshop",
             "vylon",
+            "vietcraft",
+            "vietcrates",
+            "vietinfinity",
+            "excellentcrates",
+            "combatpets",
             "ax",
             "mmo",
             "mythic",
@@ -159,6 +177,37 @@ public final class EquipmentPdcInspector {
             Map.entry("ledatitemupgrader", "Cường hóa ItemUpgrader"),
             Map.entry("ledatworldboss", "WorldBoss LeDat"),
             Map.entry("ledatmythictools", "Công cụ MythicTools"),
+            Map.entry("ledatscyther", "Lưỡi Hái (LeDatScyther)"),
+            Map.entry("ledatsellwands", "Gậy Bán Đồ (Sellwands)"),
+            Map.entry("ledatabilities", "Kỹ năng BoxPvP (LeDatAbilities)"),
+            Map.entry("ledatfishing", "Câu cá (LeDatFishing)"),
+            Map.entry("ledatboxupgrades", "Nâng cấp Box (LeDatBoxUpgrades)"),
+            Map.entry("ledatchillpets", "Thú cưng (LeDatChillPets)"),
+            Map.entry("ledatclasses", "Nghề nghiệp (LeDatClasses)"),
+            Map.entry("ledatskills", "Kỹ năng (LeDatSkills)"),
+            Map.entry("ledatslayer", "Thợ săn (LeDatSlayer)"),
+            Map.entry("ledatsoul", "Linh hồn (LeDatSoul)"),
+            Map.entry("ledatlockitems", "Khóa vật phẩm (LeDatLockItems)"),
+            Map.entry("ledatbundle", "Gói vật phẩm (LeDatBundle)"),
+            Map.entry("ledatbuilderwand", "Gậy Xây Dựng (BuilderWand)"),
+            Map.entry("ledatcupno", "Cúp Nổ (LeDatCupNo)"),
+            Map.entry("ledatlifesteal", "Sinh lực (LeDatLifeSteal)"),
+            Map.entry("ledathorse", "Thú cưỡi (LeDatHorse)"),
+            Map.entry("ledatfactiontools", "Công cụ Factions"),
+            Map.entry("ledattutien", "Tu Tiên (LeDatTuTien)"),
+            Map.entry("ledatmmoupgrade", "Cường hóa MMOUpgrade"),
+            Map.entry("vietcraftupgrade", "Lò rèn (VietCraftUpgrade)"),
+            Map.entry("vietcrates", "Hòm quà (VietCrates)"),
+            Map.entry("vietinfinitybag", "Túi Vô Hạn (VietInfinityBag)"),
+            Map.entry("turtleskills", "Kỹ năng (TurtleSkills)"),
+            Map.entry("turtlestorageultra", "Kho đồ (TurtleStorageUltra)"),
+            Map.entry("excellentcrates", "Hòm quà (ExcellentCrates)"),
+            Map.entry("ledatbm-bosssoul", "Linh hồn Boss (BM-BossSoul)"),
+            Map.entry("bmsoul", "Linh hồn Boss (BM-BossSoul)"),
+            Map.entry("ledatbm-enchant", "Cường hóa (BM-Enchant)"),
+            Map.entry("ledatbm-crateitems", "Vật phẩm Hòm (BM-CrateItems)"),
+            Map.entry("ledatbm-miner", "Thợ mỏ (BM-Miner)"),
+            Map.entry("ledatbm-collections", "Bộ sưu tập (BM-Collections)"),
             // Turtle Suite (MineRua SMP / Earth / Global / SkyTuTien)
             Map.entry("turtlepet", "Thú cưng (TurtlePet)"),
             Map.entry("turtlelands", "Lãnh địa (TurtleLands)"),
@@ -489,7 +538,12 @@ public final class EquipmentPdcInspector {
                 || k.contains("upgrade")
                 || k.contains("enhance")
                 || k.contains("refine")
-                || k.contains("quality");
+                || k.contains("quality")
+                || k.equals("soul_size_pct")
+                || k.equals("compression_ratio")
+                || k.equals("heart_amount")
+                || k.equals("ward_tier")
+                || k.equals("explode_level");
     }
 
     private static InspectedGear modifierGearForCode(String code) {
@@ -503,6 +557,8 @@ public final class EquipmentPdcInspector {
             case "charmed" -> new InspectedGear("equip:mod:charmed", "Trang bị gắn Charm / Linh hồn");
             case "custom_enchanted" -> new InspectedGear("equip:mod:custom_enchanted", "Trang bị có Phù phép Đặc biệt");
             case "legendary_tier" -> new InspectedGear("equip:mod:legendary_tier", "Vũ khí Huyền Thoại có Bậc/Cấp");
+            case "locked" -> new InspectedGear("equip:mod:locked", "Trang bị đã Khóa bảo vệ");
+            case "masterwork" -> new InspectedGear("equip:mod:masterwork", "Trang bị Masterwork / Cổ đại");
             default -> null;
         };
     }
@@ -573,6 +629,9 @@ public final class EquipmentPdcInspector {
             String keyPart = (colon > 0 && colon + 1 < rawFull.length() ? rawFull.substring(colon + 1) : "")
                     .trim().toLowerCase(Locale.ROOT);
             if (!isTrackedEcosystemNamespace(ns)) {
+                continue;
+            }
+            if (IGNORED_PLAYER_PDC_KEY_PARTS.contains(keyPart)) {
                 continue;
             }
             String canonNs = canonicalNamespace(ns);
@@ -664,7 +723,15 @@ public final class EquipmentPdcInspector {
                 || k.contains("rank")
                 || k.contains("floor")
                 || k.contains("wave")
-                || k.contains("streak");
+                || k.contains("streak")
+                || k.contains("auto_total_purchases")
+                || k.contains("auto_total_spent_xu")
+                || k.contains("auto_lvl_")
+                || k.equals("soul_level")
+                || k.equals("wand_tier")
+                || k.equals("explode_level")
+                || k.equals("forged_quality_pct")
+                || k.equals("ward_tier");
     }
 
     private static Number readNumericPdcValue(PersistentDataContainer pdc, NamespacedKey nk) {
@@ -817,14 +884,31 @@ public final class EquipmentPdcInspector {
     private static boolean isRelevantStringValueKey(String fullKeyLower) {
         return fullKeyLower.contains("mmoitems_item_id")
                 || fullKeyLower.contains("mmoitems_item_type")
+                || fullKeyLower.endsWith(":item-id")
                 || fullKeyLower.endsWith(":item_id")
                 || fullKeyLower.endsWith(":id")
                 || fullKeyLower.endsWith(":ei-id")
                 || fullKeyLower.endsWith(":pickaxe_id")
                 || fullKeyLower.endsWith(":bundle_id")
                 || fullKeyLower.endsWith(":mythic_type")
+                || fullKeyLower.endsWith(":mythic_tool_type")
                 || fullKeyLower.endsWith(":slimefun_item")
                 || fullKeyLower.endsWith(":template")
+                || fullKeyLower.endsWith(":forged_template_id")
+                || fullKeyLower.endsWith(":soul_item_id")
+                || fullKeyLower.endsWith(":miner_type")
+                || fullKeyLower.endsWith(":material_id")
+                || fullKeyLower.endsWith(":chip_id")
+                || fullKeyLower.endsWith(":wand_kind")
+                || fullKeyLower.endsWith(":hoe_id")
+                || fullKeyLower.endsWith(":ability_id")
+                || fullKeyLower.endsWith(":charge_id")
+                || fullKeyLower.endsWith(":ledathorse_horse_id")
+                || fullKeyLower.endsWith(":egg_id")
+                || fullKeyLower.endsWith(":block_id")
+                || fullKeyLower.endsWith(":defense_structure_type")
+                || fullKeyLower.endsWith(":herb_id")
+                || fullKeyLower.endsWith(":crate_key.id")
                 || fullKeyLower.endsWith(":charm_id")
                 || fullKeyLower.endsWith(":fruit_id")
                 || fullKeyLower.endsWith(":fruit")
@@ -899,10 +983,22 @@ public final class EquipmentPdcInspector {
         boolean starred = false;
         boolean charmed = false;
         boolean customEnchanted = false;
+        boolean locked = false;
+        boolean masterwork = false;
+        boolean hasCupNo = false;
+        boolean hasBuilderWand = false;
+        boolean hasHeartItem = false;
+        boolean hasRecombItem = false;
+        boolean hasHorseVoucher = false;
 
         String mmoItemId = null;
         String legendaryWeaponId = null;
         String mythicToolId = null;
+        String abilityId = null;
+        String crateKeyId = null;
+        String sellwandKind = null;
+        String scytherHoeId = null;
+        String fishingRodId = null;
         String customPluginId = null;
         String detectedSource = "vanilla";
         String firstCustomNamespace = null;
@@ -918,17 +1014,24 @@ public final class EquipmentPdcInspector {
             }
             String ns = k.substring(0, colon);
             String keyPart = k.substring(colon + 1);
+            if (IGNORED_ITEM_PDC_KEY_PARTS.contains(keyPart)) {
+                continue;
+            }
 
             if (ns.equals("mmoitems")) {
                 hasCustomGearPdc = true;
                 if ("vanilla".equals(detectedSource)) {
                     detectedSource = "mmoitems";
                 }
-                if ("mmoitems_item_id".equals(keyPart) || "item_id".equals(keyPart) || "id".equals(keyPart)) {
+                if ("mmoitems_item_id".equals(keyPart) || "item-id".equals(keyPart)
+                        || "item_id".equals(keyPart) || "id".equals(keyPart)) {
                     String candidate = strings.get(k);
                     if (candidate != null && !candidate.isBlank()) {
                         mmoItemId = candidate;
                     }
+                }
+                if ("mmoitems_upgrade_level".equals(keyPart)) {
+                    upgraded = true;
                 }
             } else if (ns.equals("ledatlegendaryweapons") || ns.equals("legendaryweapons")) {
                 hasCustomGearPdc = true;
@@ -945,7 +1048,8 @@ public final class EquipmentPdcInspector {
             } else if (ns.equals("ledatmythictools") || ns.equals("mythictools")) {
                 hasCustomGearPdc = true;
                 detectedSource = "mythictools";
-                if ("tool_id".equals(keyPart) || "id".equals(keyPart) || "type".equals(keyPart)) {
+                if ("mythic_tool_type".equals(keyPart) || "tool_id".equals(keyPart)
+                        || "id".equals(keyPart) || "type".equals(keyPart)) {
                     String candidate = strings.get(k);
                     if (candidate != null && !candidate.isBlank()) {
                         mythicToolId = candidate;
@@ -955,6 +1059,84 @@ public final class EquipmentPdcInspector {
                 hasCustomGearPdc = true;
                 hasLedatPickaxe = true;
                 detectedSource = "ledatpickaxe";
+            } else if (ns.equals("ledatabilities")) {
+                hasCustomGearPdc = true;
+                detectedSource = "ledatabilities";
+                if ("ability_id".equals(keyPart)) {
+                    String candidate = strings.get(k);
+                    if (candidate != null && !candidate.isBlank()) {
+                        abilityId = candidate;
+                    }
+                }
+            } else if (ns.equals("excellentcrates")) {
+                hasCustomGearPdc = true;
+                detectedSource = "excellentcrates";
+                if ("crate_key.id".equals(keyPart)) {
+                    String candidate = strings.get(k);
+                    if (candidate != null && !candidate.isBlank()) {
+                        crateKeyId = candidate;
+                    }
+                }
+            } else if (ns.equals("ledatsellwands")) {
+                hasCustomGearPdc = true;
+                detectedSource = "ledatsellwands";
+                if ("wand_kind".equals(keyPart)) {
+                    String candidate = strings.get(k);
+                    if (candidate != null && !candidate.isBlank()) {
+                        sellwandKind = candidate;
+                    }
+                }
+                if (keyPart.startsWith("wand_ench_")) {
+                    customEnchanted = true;
+                }
+            } else if (ns.equals("ledatscyther")) {
+                hasCustomGearPdc = true;
+                detectedSource = "ledatscyther";
+                if ("hoe_id".equals(keyPart)) {
+                    String candidate = strings.get(k);
+                    if (candidate != null && !candidate.isBlank()) {
+                        scytherHoeId = candidate;
+                    }
+                }
+            } else if (ns.equals("ledatfishing")) {
+                hasCustomGearPdc = true;
+                detectedSource = "ledatfishing";
+                if ("rod_id".equals(keyPart)) {
+                    String candidate = strings.get(k);
+                    if (candidate != null && !candidate.isBlank()) {
+                        fishingRodId = candidate;
+                    }
+                }
+            } else if (ns.equals("ledatcupno")) {
+                hasCustomGearPdc = true;
+                detectedSource = "ledatcupno";
+                if ("explode_level".equals(keyPart)) {
+                    hasCupNo = true;
+                    upgraded = true;
+                }
+            } else if (ns.equals("ledatbuilderwand")) {
+                hasCustomGearPdc = true;
+                detectedSource = "ledatbuilderwand";
+                if ("builder_wand".equals(keyPart)) {
+                    hasBuilderWand = true;
+                }
+            } else if (ns.equals("ledatlifesteal")) {
+                hasCustomGearPdc = true;
+                detectedSource = "ledatlifesteal";
+                if ("heart_item".equals(keyPart)) {
+                    hasHeartItem = true;
+                }
+            } else if (ns.equals("ledathorse")) {
+                hasCustomGearPdc = true;
+                detectedSource = "ledathorse";
+                if ("ledathorse_horse_id".equals(keyPart)) {
+                    String candidate = strings.get(k);
+                    if (candidate != null && !candidate.isBlank()) {
+                        customPluginId = "horse_" + candidate;
+                    }
+                } else if ("horse_voucher".equals(keyPart)) {
+                    hasHorseVoucher = true;
+                }
             } else if (ns.equals("nexo") || ns.equals("oraxen") || ns.equals("itemsadder")
                     || ns.equals("executableitems") || ns.equals("craftengine")
                     || ns.equals("mythicmobs") || ns.equals("crucible") || ns.equals("mythiccrucible")
@@ -979,41 +1161,59 @@ public final class EquipmentPdcInspector {
                 }
             }
 
-            if (k.contains("recomb")) {
+            if ("recombobulated".equals(keyPart) || (ns.contains("recomb") && !keyPart.equals("recombobulator_item"))) {
                 recombobulated = true;
             }
-            if (k.contains("rune_id") || ns.equals("ledatrunes")) {
+            if ("recombobulator_item".equals(keyPart)) {
+                hasRecombItem = true;
+            }
+            if (k.contains("rune_id") || ns.equals("ledatrunes") || keyPart.startsWith("rune_socket_")) {
                 runed = true;
             }
             if (k.contains("mmoupgrade") || k.contains("upgrade_level") || k.contains("enhance_level")
                     || k.contains("refine_level") || k.contains("temper_level")
                     || "ledattheforge:quality".equals(k) || "ledattheforge:forged_avg_multiplier".equals(k)
-                    || ns.equals("bm-enchant") || ns.equals("bmenchant")) {
+                    || "ledattheforge:forged_quality_pct".equals(k) || "ledattheforge:ward_tier".equals(k)
+                    || "ledattheforge:ae_armor_roll".equals(k)
+                    || "ledatboxupgrades:base_levels".equals(k)
+                    || ns.equals("bm-enchant") || ns.equals("bmenchant") || ns.equals("ledatbm-enchant")) {
+                upgraded = true;
+            }
+            if ("masterwork-item-instance".equals(keyPart) || "forge-state".equals(keyPart) || "forge-profile".equals(keyPart)) {
+                masterwork = true;
                 upgraded = true;
             }
             if (k.contains("soulbound")) {
                 soulbound = true;
+            }
+            if (ns.equals("ledatlockitems") && "locked".equals(keyPart)) {
+                locked = true;
             }
             if (k.contains("dungeon_stars") || keyPart.equals("star") || keyPart.equals("stars")
                     || k.contains("awaken") || k.contains("ascend")) {
                 starred = true;
             }
             if (ns.equals("bm-charms") || ns.equals("bmcharms") || k.contains("charm_id")
-                    || ns.equals("bm-bosssoul") || ns.equals("bmbosssoul") || k.contains("bosssoul")) {
+                    || ns.equals("bm-bosssoul") || ns.equals("bmbosssoul") || ns.equals("ledatbm-bosssoul")
+                    || ns.equals("bmsoul") || k.contains("bosssoul") || "soul_item_id".equals(keyPart)) {
                 charmed = true;
             }
             if (ns.equals("ecoenchants") || ns.equals("excellentenchants")
                     || ns.equals("advancedenchantments") || ns.equals("crazyenchantments")
-                    || ns.equals("bm-enchant") || ns.equals("bmenchant")) {
+                    || ns.equals("bm-enchant") || ns.equals("bmenchant") || ns.equals("ledatbm-enchant")
+                    || "bm_enchants".equals(keyPart) || "bm_tomes".equals(keyPart)
+                    || "venchants-key".equals(keyPart)) {
                 customEnchanted = true;
             }
         }
 
-        List<String> modList = new ArrayList<>(8);
+        List<String> modList = new ArrayList<>(10);
         if (recombobulated) modList.add("recombobulated");
+        if (masterwork) modList.add("masterwork");
         if (runed) modList.add("runed");
         if (upgraded) modList.add("upgraded");
         if (soulbound) modList.add("soulbound");
+        if (locked) modList.add("locked");
         if (starred) modList.add("starred");
         if (charmed) modList.add("charmed");
         if (customEnchanted) modList.add("custom_enchanted");
@@ -1047,6 +1247,61 @@ public final class EquipmentPdcInspector {
                     ? "Công cụ Mythic: " + cleanName
                     : "Công cụ Mythic: " + prettifySnakeCase(resolvedCustomId);
             gearLabel = truncateLabel(label, 56);
+        } else if (abilityId != null && !abilityId.isBlank()) {
+            resolvedCustomId = abilityId.trim();
+            String idSlug = MenuEconCatalog.buildItemSlug(resolvedCustomId);
+            gearKey = FeatureRegistry.sanitizeKey("equip:ability:" + idSlug);
+            String label = !cleanName.isBlank()
+                    ? "Kỹ năng BoxPvP: " + cleanName
+                    : "Kỹ năng BoxPvP: " + prettifySnakeCase(resolvedCustomId);
+            gearLabel = truncateLabel(label, 56);
+        } else if (crateKeyId != null && !crateKeyId.isBlank()) {
+            resolvedCustomId = crateKeyId.trim();
+            String idSlug = MenuEconCatalog.buildItemSlug(resolvedCustomId);
+            gearKey = FeatureRegistry.sanitizeKey("equip:key:" + idSlug);
+            String label = !cleanName.isBlank()
+                    ? "Chìa khóa Hòm: " + cleanName
+                    : "Chìa khóa Hòm: " + prettifySnakeCase(resolvedCustomId);
+            gearLabel = truncateLabel(label, 56);
+        } else if (sellwandKind != null && !sellwandKind.isBlank()) {
+            resolvedCustomId = sellwandKind.trim();
+            String idSlug = MenuEconCatalog.buildItemSlug(resolvedCustomId);
+            gearKey = FeatureRegistry.sanitizeKey("equip:tool:sellwand_" + idSlug);
+            String label = !cleanName.isBlank()
+                    ? "Gậy Bán Đồ: " + cleanName
+                    : "Gậy Bán Đồ: " + prettifySnakeCase(resolvedCustomId);
+            gearLabel = truncateLabel(label, 56);
+        } else if (scytherHoeId != null && !scytherHoeId.isBlank()) {
+            resolvedCustomId = scytherHoeId.trim();
+            String idSlug = MenuEconCatalog.buildItemSlug(resolvedCustomId);
+            gearKey = FeatureRegistry.sanitizeKey("equip:tool:scyther_" + idSlug);
+            String label = !cleanName.isBlank()
+                    ? "Lưỡi Hái: " + cleanName
+                    : "Lưỡi Hái: " + prettifySnakeCase(resolvedCustomId);
+            gearLabel = truncateLabel(label, 56);
+        } else if (fishingRodId != null && !fishingRodId.isBlank()) {
+            resolvedCustomId = fishingRodId.trim();
+            String idSlug = MenuEconCatalog.buildItemSlug(resolvedCustomId);
+            gearKey = FeatureRegistry.sanitizeKey("equip:tool:rod_" + idSlug);
+            String label = !cleanName.isBlank()
+                    ? "Cần Câu: " + cleanName
+                    : "Cần Câu: " + prettifySnakeCase(resolvedCustomId);
+            gearLabel = truncateLabel(label, 56);
+        } else if (hasCupNo) {
+            gearKey = "equip:tool:cupno";
+            gearLabel = !cleanName.isBlank() ? truncateLabel("Cúp Nổ: " + cleanName, 56) : "Cúp Nổ (LeDatCupNo)";
+        } else if (hasBuilderWand) {
+            gearKey = "equip:tool:builder_wand";
+            gearLabel = !cleanName.isBlank() ? truncateLabel("Gậy Xây Dựng: " + cleanName, 56) : "Gậy Xây Dựng";
+        } else if (hasHeartItem) {
+            gearKey = "equip:custom:lifesteal_heart";
+            gearLabel = !cleanName.isBlank() ? truncateLabel("Tim LifeSteal: " + cleanName, 56) : "Tim LifeSteal";
+        } else if (hasRecombItem) {
+            gearKey = "equip:custom:recombobulator_stone";
+            gearLabel = !cleanName.isBlank() ? truncateLabel("Đá Recomb: " + cleanName, 56) : "Đá Recombobulator";
+        } else if (hasHorseVoucher) {
+            gearKey = "equip:custom:horse_voucher";
+            gearLabel = !cleanName.isBlank() ? truncateLabel("Thẻ Thú cưỡi: " + cleanName, 56) : "Thẻ Thú cưỡi";
         } else if (customPluginId != null && !customPluginId.isBlank()) {
             resolvedCustomId = customPluginId.trim();
             String idSlug = MenuEconCatalog.buildItemSlug(resolvedCustomId);
@@ -1116,6 +1371,12 @@ public final class EquipmentPdcInspector {
             if (hasLegendaryTier) {
                 modifiers.add(new InspectedGear("equip:mod:legendary_tier", "Vũ khí Huyền Thoại có Bậc/Cấp"));
             }
+            if (locked) {
+                modifiers.add(new InspectedGear("equip:mod:locked", "Trang bị đã Khóa bảo vệ"));
+            }
+            if (masterwork) {
+                modifiers.add(new InspectedGear("equip:mod:masterwork", "Trang bị Masterwork / Cổ đại"));
+            }
         }
 
         return new EquipmentSnapshot(List.copyOf(gears), List.copyOf(modifiers));
@@ -1161,8 +1422,18 @@ public final class EquipmentPdcInspector {
         int pdcNumBonus = computeNumericPdcBonus(pdcNumbersLower);
         int enchantBonus = computeEnchantBonus(enchants);
 
+        int runeSocketCount = 0;
+        if (pdcKeysLower != null) {
+            for (String k : pdcKeysLower) {
+                if (k != null && k.toLowerCase(Locale.ROOT).contains("rune_socket_")) {
+                    runeSocketCount++;
+                }
+            }
+        }
+        int runeSocketBonus = runeSocketCount > 1 ? Math.min(12, (runeSocketCount - 1) * 4) : 0;
+
         int itemScore = Math.max(1, Math.min(160,
-                baseScore + rarityKeywordBonus + modifierBonus + pdcNumBonus + enchantBonus));
+                baseScore + rarityKeywordBonus + modifierBonus + pdcNumBonus + enchantBonus + runeSocketBonus));
         int rarityTier = itemScore >= LEGENDARY_SCORE_THRESHOLD ? 4
                 : itemScore >= HIGH_TIER_SCORE_THRESHOLD ? 3
                 : itemScore >= 24 ? 2 : 1;
@@ -1383,13 +1654,23 @@ public final class EquipmentPdcInspector {
     }
 
     private static int computeBaseGearScore(String key, String mat, Collection<String> pdcKeysLower) {
-        if (key.startsWith("equip:legendary:") || key.startsWith("equip:tool:") && !"equip:tool:ledat_pickaxe".equals(key)
+        if (key.startsWith("equip:legendary:") || (key.startsWith("equip:tool:") && !"equip:tool:ledat_pickaxe".equals(key)
+                && !key.startsWith("equip:tool:scyther_") && !key.startsWith("equip:tool:sellwand_")
+                && !key.startsWith("equip:tool:rod_") && !"equip:tool:cupno".equals(key)
+                && !"equip:tool:builder_wand".equals(key)
                 && !"equip:tool:netherite_pickaxe".equals(key) && !"equip:tool:diamond_pickaxe".equals(key)
-                && !"equip:tool:iron_pickaxe".equals(key) && !"equip:tool:fishing_rod".equals(key)) {
+                && !"equip:tool:iron_pickaxe".equals(key) && !"equip:tool:fishing_rod".equals(key))) {
             return 42;
         }
         if (key.startsWith("equip:mmo:")) {
             return 34;
+        }
+        if (key.startsWith("equip:ability:")) {
+            return 32;
+        }
+        if (key.startsWith("equip:key:") || key.startsWith("equip:tool:scyther_")
+                || key.startsWith("equip:tool:sellwand_") || "equip:tool:cupno".equals(key)) {
+            return 28;
         }
         if ("equip:tool:ledat_pickaxe".equals(key)) {
             return 26;
@@ -1467,10 +1748,12 @@ public final class EquipmentPdcInspector {
         for (String c : modCodes) {
             score += switch (c) {
                 case "recombobulated" -> 18;
+                case "masterwork" -> 16;
                 case "starred" -> 15;
                 case "legendary_tier" -> 14;
                 case "runed", "charmed" -> 12;
                 case "upgraded", "custom_enchanted" -> 10;
+                case "locked" -> 6;
                 case "soulbound" -> 5;
                 default -> 0;
             };
@@ -1528,13 +1811,25 @@ public final class EquipmentPdcInspector {
 
     private static boolean isCustomItemIdSuffix(String keyPart) {
         return "id".equals(keyPart)
+                || "item-id".equals(keyPart)
                 || "item_id".equals(keyPart)
                 || "ei-id".equals(keyPart)
                 || "pickaxe_id".equals(keyPart)
                 || "bundle_id".equals(keyPart)
                 || "mythic_type".equals(keyPart)
+                || "mythic_tool_type".equals(keyPart)
                 || "slimefun_item".equals(keyPart)
                 || "template".equals(keyPart)
+                || "forged_template_id".equals(keyPart)
+                || "soul_item_id".equals(keyPart)
+                || "miner_type".equals(keyPart)
+                || "material_id".equals(keyPart)
+                || "chip_id".equals(keyPart)
+                || "charge_id".equals(keyPart)
+                || "egg_id".equals(keyPart)
+                || "block_id".equals(keyPart)
+                || "defense_structure_type".equals(keyPart)
+                || "herb_id".equals(keyPart)
                 || "charm_id".equals(keyPart)
                 || "fruit_id".equals(keyPart)
                 || "fruit".equals(keyPart)

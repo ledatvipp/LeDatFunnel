@@ -44,8 +44,8 @@ public final class BoxMineSuiteHook implements PluginHook {
     public HookStatus install(HookContext ctx) {
         int wired = 0;
 
-        Plugin ench = Bukkit.getPluginManager().getPlugin("BM-Enchant");
-        if (ench != null && ench.isEnabled()) {
+        Plugin ench = firstEnabled("LeDatBM-Enchant", "BM-Enchant");
+        if (ench != null) {
             enchantSessionClass = DynamicEventBridge.loadClass(
                     ench.getClass().getClassLoader(), "me.bm.bmenchant.gui.MenuSession");
             if (enchantSessionClass != null) {
@@ -53,8 +53,8 @@ public final class BoxMineSuiteHook implements PluginHook {
             }
         }
 
-        Plugin well = Bukkit.getPluginManager().getPlugin("BM-WishingWell");
-        if (well != null && well.isEnabled()) {
+        Plugin well = firstEnabled("LeDatBM-WishingWell", "BM-WishingWell");
+        if (well != null) {
             wishingWellHolderClass = DynamicEventBridge.loadClass(
                     well.getClass().getClassLoader(), "com.mineturtle.bmwishingwell.ui.Menu$Holder");
             if (wishingWellHolderClass != null) {
@@ -71,8 +71,8 @@ public final class BoxMineSuiteHook implements PluginHook {
             }
         }
 
-        Plugin charms = Bukkit.getPluginManager().getPlugin("BM-Charms");
-        if (charms != null && charms.isEnabled()) {
+        Plugin charms = firstEnabled("LeDatBM-Charms", "BM-Charms");
+        if (charms != null) {
             ClassLoader cl = charms.getClass().getClassLoader();
             Class<?> storeClass = DynamicEventBridge.loadClass(cl, "dev.boxmine.charms.CharmDataStore");
             MethodHandle getStore = DynamicEventBridge.findVirtual(charms.getClass(), "store", storeClass);
@@ -90,16 +90,27 @@ public final class BoxMineSuiteHook implements PluginHook {
             }
         }
 
-        boolean hasBossSoul = isEnabled("BM-BossSoul");
-        boolean hasMiner = isEnabled("BM-Miner");
+        boolean hasBossSoul = firstEnabled("LeDatBM-BossSoul", "BM-BossSoul") != null;
+        boolean hasMiner = firstEnabled("LeDatBM-Miner", "BM-Miner") != null;
+        boolean hasCrateItems = isEnabled("LeDatBM-CrateItems");
+        boolean hasCollections = isEnabled("LeDatBM-Collections");
+        boolean hasDailyReward = isEnabled("LeDatBM-DailyReward");
+        boolean hasBmBoss = isEnabled("LeDatBM-Boss");
+        boolean hasBmEnvoy = isEnabled("LeDatBM-Envoy");
         if (hasBossSoul) wired++;
         if (hasMiner) wired++;
+        if (hasCrateItems) wired++;
+        if (hasCollections) wired++;
+        if (hasDailyReward) wired++;
+        if (hasBmBoss) wired++;
+        if (hasBmEnvoy) wired++;
 
         if (wired == 0) {
             return new HookStatus(id(), pluginName(), HookStatus.State.NOT_INSTALLED, "not enabled", 0L);
         }
 
-        if (enchantSessionClass != null || wishingWellHolderClass != null || rozenVaultHolderClass != null) {
+        if (enchantSessionClass != null || wishingWellHolderClass != null || rozenVaultHolderClass != null
+                || hasBossSoul || hasCollections || hasDailyReward || hasMiner) {
             Bukkit.getPluginManager().registerEvent(
                     InventoryOpenEvent.class,
                     new Listener() {
@@ -109,7 +120,7 @@ public final class BoxMineSuiteHook implements PluginHook {
                         if (!(raw instanceof InventoryOpenEvent ev) || !(ev.getPlayer() instanceof Player player)) {
                             return;
                         }
-                        Object holder = ev.getInventory().getHolder();
+                        Object holder = ev.getInventory().getHolder(false);
                         if (holder == null) {
                             return;
                         }
@@ -119,6 +130,21 @@ public final class BoxMineSuiteHook implements PluginHook {
                             trackAdoption(ctx, player, "bm_wishing_well");
                         } else if (rozenVaultHolderClass != null && rozenVaultHolderClass.isInstance(holder)) {
                             trackAdoption(ctx, player, "rozen_vault");
+                        } else {
+                            String cls = holder.getClass().getName().toLowerCase(java.util.Locale.ROOT);
+                            if (cls.startsWith("vn.ledat.bm.") || cls.startsWith("com.ledat.bm.")) {
+                                if (cls.contains("collection")) {
+                                    trackAdoption(ctx, player, "bm_collections");
+                                } else if (cls.contains("daily")) {
+                                    trackAdoption(ctx, player, "bm_daily_reward");
+                                } else if (cls.contains("soul")) {
+                                    trackAdoption(ctx, player, "bm_boss_soul");
+                                } else if (cls.contains("miner")) {
+                                    trackAdoption(ctx, player, "bm_miner");
+                                } else if (cls.contains("crate")) {
+                                    trackAdoption(ctx, player, "bm_crate_items");
+                                }
+                            }
                         }
                     },
                     ctx.plugin(),
@@ -142,6 +168,15 @@ public final class BoxMineSuiteHook implements PluginHook {
                 }
                 case "wishingwell", "wish" -> {
                     if (wishingWellHolderClass != null) trackAdoption(ctx, player, "bm_wishing_well");
+                }
+                case "collections", "bmcollections" -> {
+                    if (hasCollections) trackAdoption(ctx, player, "bm_collections");
+                }
+                case "dailyreward", "bmdaily" -> {
+                    if (hasDailyReward) trackAdoption(ctx, player, "bm_daily_reward");
+                }
+                case "bmboss" -> {
+                    if (hasBmBoss) trackAdoption(ctx, player, "bm_boss_soul");
                 }
                 default -> {
                 }
@@ -189,6 +224,16 @@ public final class BoxMineSuiteHook implements PluginHook {
     private static boolean isEnabled(String name) {
         Plugin p = Bukkit.getPluginManager().getPlugin(name);
         return p != null && p.isEnabled();
+    }
+
+    private static Plugin firstEnabled(String... names) {
+        for (String name : names) {
+            Plugin p = Bukkit.getPluginManager().getPlugin(name);
+            if (p != null && p.isEnabled()) {
+                return p;
+            }
+        }
+        return null;
     }
 
     @Override

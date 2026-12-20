@@ -270,4 +270,133 @@ class EquipmentPdcInspectorTest {
         assertTrue(summary.contains("\"leg\":2"));
         assertTrue(summary.contains("equip:legendary:blood_dragon"));
     }
+
+    @Test
+    void recognizesRealServerPluginPdcKeysAndIgnoresUiMarkerKeys() {
+        // 1. MMOItems hyphenated item-id + LeDatLockItems + LeDatMMOUpgrade masterwork + LeDatRunes multi-socket
+        EquipmentPdcInspector.ScoredGearItem mmoReal = EquipmentPdcInspector.scoreRawItem(
+                "NETHERITE_SWORD",
+                "Kiếm Cổ Đại",
+                "&6Kiếm Cổ Đại",
+                List.of("&7Vũ khí từ MMOItems"),
+                List.of("Sharpness VI"),
+                1001,
+                List.of(
+                        "mmoitems:item-id",
+                        "ledatlockitems:locked",
+                        "ledatmmoupgrade:masterwork-item-instance",
+                        "ledatrunes:rune_socket_0",
+                        "ledatrunes:rune_socket_1",
+                        "ledatrunes:rune_socket_2"
+                ),
+                Map.of("mmoitems:item-id", "ANCIENT_BLADE"),
+                Map.of(),
+                "weapon"
+        );
+        assertEquals("equip:mmo:ancient_blade", mmoReal.gear().key());
+        assertTrue(mmoReal.modifiers().contains("locked"));
+        assertTrue(mmoReal.modifiers().contains("masterwork"));
+        assertTrue(mmoReal.modifiers().contains("runed"));
+        assertEquals(4, mmoReal.rarityTier());
+
+        // 2. LeDatMythicTools actual key: mythic_tool_type
+        EquipmentSnapshot mythicTool = EquipmentPdcInspector.inspectRawItem(
+                "NETHERITE_PICKAXE",
+                "Cúp Thạch Anh",
+                List.of("ledatmythictools:mythic_tool_type"),
+                Map.of("ledatmythictools:mythic_tool_type", "amethyst_pickaxe"),
+                "weapon"
+        );
+        assertEquals("equip:tool:amethyst_pickaxe", mythicTool.gears().get(0).key());
+
+        // 3. LeDatTheForge real keys: forged_template_id & forged_quality_pct
+        EquipmentSnapshot forgedReal = EquipmentPdcInspector.inspectRawItem(
+                "DIAMOND_CHESTPLATE",
+                "Giáp Rèn",
+                List.of("ledattheforge:forged_template_id", "ledattheforge:forged_quality_pct"),
+                Map.of("ledattheforge:forged_template_id", "dragon_cuirass"),
+                "armor"
+        );
+        assertEquals("equip:custom:dragon_cuirass", forgedReal.gears().get(0).key());
+        assertTrue(forgedReal.modifiers().stream().anyMatch(m -> m.key().equals("equip:mod:upgraded")));
+
+        // 4. LeDatBM-BossSoul + LeDatBM-Enchant
+        EquipmentPdcInspector.ScoredGearItem bossSoul = EquipmentPdcInspector.scoreRawItem(
+                "NETHER_STAR",
+                "Linh Hồn Rồng",
+                "&dLinh Hồn Rồng",
+                List.of(),
+                List.of(),
+                0,
+                List.of("ledatbm-bosssoul:soul_item_id", "ledatbm-bosssoul:soul_level", "ledatbm-enchant:bm_enchants"),
+                Map.of("ledatbm-bosssoul:soul_item_id", "dragon_soul"),
+                Map.of("ledatbm-bosssoul:soul_level", 10L),
+                "inventory"
+        );
+        assertEquals("equip:custom:dragon_soul", bossSoul.gear().key());
+        assertTrue(bossSoul.modifiers().contains("charmed"));
+        assertTrue(bossSoul.modifiers().contains("custom_enchanted"));
+        assertTrue(bossSoul.modifiers().contains("upgraded"));
+
+        // 5. Sellwands, Scyther, Abilities, ExcellentCrates crate_key.id
+        EquipmentSnapshot sellwand = EquipmentPdcInspector.inspectRawItem(
+                "BLAZE_ROD",
+                "Gậy Bán Đồ Mega",
+                List.of("ledatsellwands:wand_kind", "ledatsellwands:wand_ench_multiplier"),
+                Map.of("ledatsellwands:wand_kind", "mega"),
+                "weapon"
+        );
+        assertEquals("equip:tool:sellwand_mega", sellwand.gears().get(0).key());
+        assertTrue(sellwand.modifiers().stream().anyMatch(m -> m.key().equals("equip:mod:custom_enchanted")));
+
+        EquipmentSnapshot scyther = EquipmentPdcInspector.inspectRawItem(
+                "NETHERITE_HOE",
+                "Lưỡi Hái Tử Thần",
+                List.of("ledatscyther:hoe_id", "ledatscyther:level"),
+                Map.of("ledatscyther:hoe_id", "reaper"),
+                "weapon"
+        );
+        assertEquals("equip:tool:scyther_reaper", scyther.gears().get(0).key());
+
+        EquipmentSnapshot ability = EquipmentPdcInspector.inspectRawItem(
+                "ENDER_PEARL",
+                "Swift Pearl",
+                List.of("ledatabilities:ability_id"),
+                Map.of("ledatabilities:ability_id", "swift_pearl"),
+                "weapon"
+        );
+        assertEquals("equip:ability:swift_pearl", ability.gears().get(0).key());
+
+        EquipmentSnapshot crateKey = EquipmentPdcInspector.inspectRawItem(
+                "TRIPWIRE_HOOK",
+                "Chìa Khóa Huyền Thoại",
+                List.of("excellentcrates:crate_key.id"),
+                Map.of("excellentcrates:crate_key.id", "mythic_key"),
+                "inventory"
+        );
+        assertEquals("equip:key:mythic_key", crateKey.gears().get(0).key());
+
+        // 6. UI/Cosmetic markers must NOT be falsely classified as custom gear
+        EquipmentSnapshot uiNoise = EquipmentPdcInspector.inspectRawItem(
+                "PAPER",
+                "Nút Menu",
+                List.of("ledatprettyenchants:packet_rendered", "ledatvenchants:venchants-ui", "vietcraftupgrade:recipe_cache_id"),
+                Map.of(),
+                "inventory"
+        );
+        assertTrue(uiNoise.gears().isEmpty());
+        assertTrue(uiNoise.modifiers().isEmpty());
+
+        // 7. Player setting-only PDC keys must be ignored while progression keys pass
+        Map<String, Object> playerPdc = new LinkedHashMap<>();
+        playerPdc.put("ledatdungeon206:fx-mode", true);
+        playerPdc.put("ledathpet:cinematic_camera", true);
+        playerPdc.put("ledatboxoffhand:effects_hidden", true);
+        playerPdc.put("ledatbm-bosssoul:soul_level", 15);
+        List<InspectedGear> signals = EquipmentPdcInspector.inspectPlayerPdcEntries(playerPdc);
+        assertTrue(signals.stream().noneMatch(s -> s.key().contains("ledatdungeon206")));
+        assertTrue(signals.stream().noneMatch(s -> s.key().contains("ledathpet")));
+        assertTrue(signals.stream().noneMatch(s -> s.key().contains("ledatboxoffhand")));
+        assertTrue(signals.stream().anyMatch(s -> s.key().equals("pdc_prog:ledatbm_bosssoul:lv_10_24")));
+    }
 }
