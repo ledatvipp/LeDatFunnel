@@ -118,7 +118,13 @@ public final class EconAttribution {
             Map.entry("plugin:other_earn", 23),
             Map.entry("plugin:other_spend", 24),
             Map.entry("kamenu", 25),
-            Map.entry("gui", 26)
+            Map.entry("gui", 26),
+            Map.entry("p2p:axauctions_buy", 27),
+            Map.entry("p2p:axauctions_sell", 28),
+            Map.entry("p2p:ledatauctions_buy", 29),
+            Map.entry("p2p:ledatauctions_sell", 30),
+            Map.entry("p2p:trade_send", 31),
+            Map.entry("p2p:trade_receive", 31)
     );
 
     private static final Map<String, String> TAG_LABELS = Map.ofEntries(
@@ -127,6 +133,12 @@ public final class EconAttribution {
             Map.entry("topup:card", "Nạp xu (Thẻ cào)"),
             Map.entry("p2p:send", "Chuyển xu (/p pay)"),
             Map.entry("p2p:receive", "Nhận xu (/p pay)"),
+            Map.entry("p2p:axauctions_buy", "Mua đồ AxAuctions (P2P)"),
+            Map.entry("p2p:axauctions_sell", "Bán đồ nhận Xu AxAuctions (P2P)"),
+            Map.entry("p2p:ledatauctions_buy", "Mua đồ LeDatAuctions (P2P)"),
+            Map.entry("p2p:ledatauctions_sell", "Bán đồ nhận Xu LeDatAuctions (P2P)"),
+            Map.entry("p2p:trade_send", "Giao dịch Trade - Trả Xu (P2P)"),
+            Map.entry("p2p:trade_receive", "Giao dịch Trade - Nhận Xu (P2P)"),
             Map.entry("crates", "Mở hòm Crates"),
             Map.entry("quests", "Nhiệm vụ"),
             Map.entry("battlepass", "BattlePass"),
@@ -314,11 +326,48 @@ public final class EconAttribution {
             chosenTag = FeatureRegistry.sanitizeKey(safeRecent);
         }
 
+        // Normalize P2P auction & player-trade sources into clean P2P_TRANSFER buckets
+        // so player-to-player exchanges never inflate server spend sinks or free earn faucets.
+        String p2pNormalized = normalizeP2pKey(chosenTag, change);
+        if (p2pNormalized != null) {
+            return new ResolvedEcon(p2pNormalized, defaultDisplayName(p2pNormalized), EconFlowKind.P2P_TRANSFER);
+        }
+
         if (kind == EconFlowKind.EARN_FREE && isPaidSource(chosenTag, paidSources)) {
             kind = EconFlowKind.EARN_PAID;
         }
 
         return new ResolvedEcon(chosenTag, defaultDisplayName(chosenTag), kind);
+    }
+
+    /**
+     * Maps auction and player-trade keys into canonical P2P transfer keys (without noisy GUI item suffixes).
+     */
+    public static String normalizeP2pKey(String sourceKey, int change) {
+        if (sourceKey == null || sourceKey.isBlank()) {
+            return null;
+        }
+        String low = sourceKey.trim().toLowerCase(Locale.ROOT);
+        if (low.startsWith("auctions:axauctions")
+                || "auctions:purchase".equals(low)
+                || "auctions:sell".equals(low)
+                || "p2p:axauctions_buy".equals(low)
+                || "p2p:axauctions_sell".equals(low)
+                || low.startsWith("gui:auctionmenuholder")
+                || low.startsWith("gui:axauctions")) {
+            return change < 0 ? "p2p:axauctions_buy" : "p2p:axauctions_sell";
+        }
+        if (low.startsWith("auctions:ledatauctions")
+                || "p2p:ledatauctions_buy".equals(low)
+                || "p2p:ledatauctions_sell".equals(low)) {
+            return change < 0 ? "p2p:ledatauctions_buy" : "p2p:ledatauctions_sell";
+        }
+        if (low.startsWith("trade:")
+                || "p2p:trade_send".equals(low)
+                || "p2p:trade_receive".equals(low)) {
+            return change < 0 ? "p2p:trade_send" : "p2p:trade_receive";
+        }
+        return null;
     }
 
     public static boolean isNonEconContext(String contextTag) {

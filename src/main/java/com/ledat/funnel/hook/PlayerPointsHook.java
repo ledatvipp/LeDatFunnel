@@ -297,7 +297,20 @@ public final class PlayerPointsHook implements PluginHook {
                             if (genericGui != null) {
                                 String guiTitle = genericGui[0];
                                 String guiItem = genericGui[1];
-                                if (finalKey.startsWith("plugin:other")
+                                String lowGuiTitle = guiTitle.toLowerCase(Locale.ROOT);
+                                boolean isAuctionGui = lowGuiTitle.contains("auction")
+                                        || lowGuiTitle.contains("dau gia")
+                                        || lowGuiTitle.contains("đấu giá")
+                                        || lowGuiTitle.contains("auctionmenuholder");
+                                if (isAuctionGui && (finalKey.startsWith("plugin:other")
+                                        || "unknown".equals(finalKey)
+                                        || "plugin:unknown".equals(finalKey)
+                                        || finalKey.startsWith("console:")
+                                        || finalKey.startsWith("gui:"))) {
+                                    finalKey = change < 0 ? "p2p:axauctions_buy" : "p2p:axauctions_sell";
+                                    finalLabel = EconAttribution.defaultDisplayName(finalKey);
+                                    finalKind = EconFlowKind.P2P_TRANSFER;
+                                } else if (finalKey.startsWith("plugin:other")
                                         || "unknown".equals(finalKey)
                                         || "plugin:unknown".equals(finalKey)
                                         || finalKey.startsWith("console:")) {
@@ -309,7 +322,6 @@ public final class PlayerPointsHook implements PluginHook {
                                 } else if (!guiItem.isBlank() && (finalKey.startsWith("shop:")
                                         || "pickaxe".equals(finalKey)
                                         || "theforge".equals(finalKey)
-                                        || finalKey.startsWith("auctions")
                                         || finalKey.startsWith("order:"))) {
                                     String itemSlug = MenuEconCatalog.buildItemSlug(guiItem);
                                     if (!itemSlug.isBlank() && !"item".equals(itemSlug)) {
@@ -320,13 +332,17 @@ public final class PlayerPointsHook implements PluginHook {
                             }
                         }
 
-                        final String resolvedKey = finalKey;
-                        final String resolvedLabel = finalLabel;
+                        final String p2pFinalKey = EconAttribution.normalizeP2pKey(finalKey, change);
+                        final String resolvedKey = p2pFinalKey != null ? p2pFinalKey : finalKey;
+                        final String resolvedLabel = p2pFinalKey != null
+                                ? EconAttribution.defaultDisplayName(p2pFinalKey)
+                                : finalLabel;
+                        final EconFlowKind resolvedKind = p2pFinalKey != null ? EconFlowKind.P2P_TRANSFER : finalKind;
                         boolean isPayer = (menuMatch != null && menuMatch.lpGroup() != null && !menuMatch.isEarn())
-                                || finalKind == EconFlowKind.EARN_PAID;
+                                || resolvedKind == EconFlowKind.EARN_PAID;
                         boolean isChuyenXu = "topup:chuyenxu".equals(resolvedKey);
                         ctx.runOnPlayerMain(player, p -> {
-                            if (ctx.tracking().recordEcon(p, resolvedKey, finalKind, resolvedLabel, amount)) {
+                            if (ctx.tracking().recordEcon(p, resolvedKey, resolvedKind, resolvedLabel, amount)) {
                                 triggers.incrementAndGet();
                             }
                             if (isPayer) {

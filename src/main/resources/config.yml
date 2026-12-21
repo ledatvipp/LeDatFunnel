@@ -35,7 +35,7 @@ churn:
   death-quit-window: 60s
   high-ping-ms: 250
   death-loop-count: 3
-  world-bounce-seconds: 30
+  world-bounce-seconds: 20
   ignored-commands:
     - login
     - register
@@ -126,6 +126,7 @@ hooks:
   superior-skyblock: true
   boxmine-core: true
   ledat-clone: true
+  gen-bots: true
   player-points: true
   zmenu: true
   deluxe-menus: true

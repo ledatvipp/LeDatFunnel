@@ -28,6 +28,7 @@ public final class HookManager {
         this.context = new HookContext(plugin, platform, tracking, new DynamicEventBridge(plugin));
         this.allHooks = List.of(
                 new LeDatCloneHook(),
+                new GenBotsHook(),
                 new LuckPermsHook(),
                 new PlayerPointsHook(),
                 new ZMenuHook(),

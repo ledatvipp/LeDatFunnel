@@ -165,7 +165,7 @@ public final class FeatureRegistry {
             Map.entry("friction:high_ping_quit", "Thoát / Timeout khi ping cao"),
             Map.entry("friction:death_loop", "Chết liên tiếp nhiều lần trong 5 phút"),
             Map.entry("friction:quit_on_death_screen", "Thoát ngay tại màn hình chết"),
-            Map.entry("friction:world_bounce", "Vào world phụ rồi thoát/rời ngay (<30s)"),
+            Map.entry("friction:world_bounce", "Rời world phụ ngay không tương tác (<20s)"),
             Map.entry("core_loop:completed_5m", "Hoàn thành 1 vòng lặp chơi (5 phút đầu)"),
             Map.entry("friction:onboard_spawn_idle", "Đứng yên tại Spawn >30s (Thiếu chỉ dẫn trực quan)"),
             Map.entry("friction:onboard_step_stalled", "Đứng kẹt >45s ở bước hướng dẫn"),
@@ -203,6 +203,7 @@ public final class FeatureRegistry {
             Map.entry("friction:tutien_breakthrough_fail", "Đột phá cảnh giới thất bại (Tu Tiên)"),
             Map.entry("friction:mmoupgrade_fail", "Nâng/Ghép trang bị MMO thất bại"),
             Map.entry("friction:auction_restricted_item", "Đấu giá bị chặn (Vật phẩm cấm bán)"),
+            Map.entry("friction:auction_purchase_blocked", "Mua đồ AxAuctions bị chặn"),
             Map.entry("friction:ssb_island_disband", "Giải tán đảo Skyblock (SSB2)"),
             Map.entry("friction:ssb_island_reset", "Reset thế giới đảo (SSB2)"),
             Map.entry("friction:koth_restricted", "Bị cấm/hạn chế tham gia KOTH"),
@@ -401,7 +402,10 @@ public final class FeatureRegistry {
             return "Thoát sau: " + clean.substring("friction:quit_after:".length());
         }
         if (clean.startsWith("friction:world_bounce:")) {
-            return "Vào world " + clean.substring("friction:world_bounce:".length()) + " rồi rời ngay (<30s)";
+            return "Rời world '" + clean.substring("friction:world_bounce:".length()) + "' ngay (<20s, chưa tương tác)";
+        }
+        if (clean.startsWith("friction:step_block:")) {
+            return "Uẩn khúc tại bước hướng dẫn (" + clean.substring("friction:step_block:".length()) + ")";
         }
         if (clean.startsWith("friction:onboard_stall:")) {
             return "Kẹt >45s ở bước hướng dẫn (" + clean.substring("friction:onboard_stall:".length()) + ")";

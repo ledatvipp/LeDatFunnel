@@ -19,10 +19,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HookRegistryTest {
 
     @Test
-    void all67HooksHaveUniqueIdsAndConfigToggles() throws Exception {
+    void all68HooksHaveUniqueIdsAndConfigToggles() throws Exception {
         HookManager manager = new HookManager(null, null, null);
         List<HookStatus> statuses = manager.statuses();
-        assertEquals(67, statuses.size());
+        assertEquals(68, statuses.size());
 
         YamlConfiguration cfg;
         try (var stream = getClass().getClassLoader().getResourceAsStream("config.yml")) {

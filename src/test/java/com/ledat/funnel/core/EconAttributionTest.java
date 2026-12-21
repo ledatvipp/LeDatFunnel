@@ -107,4 +107,36 @@ class EconAttributionTest {
         ResolvedEcon safeFallback = attr.resolve("steve", 25, "OFFSET", null, "world:superiorworld", PAID, now + 100);
         assertEquals("plugin:other_earn", safeFallback.sourceKey());
     }
+
+    @Test
+    void normalizesAxAuctionsAndTradeToCleanP2pTransfers() {
+        EconAttribution attr = new EconAttribution();
+        long now = 3_000_000L;
+
+        ResolvedEcon axBuy = attr.resolve("buyer", -500, "OFFSET", "auctions:axauctions", "auctions:axauctions:buy", PAID, now);
+        assertEquals(EconFlowKind.P2P_TRANSFER, axBuy.kind());
+        assertEquals("p2p:axauctions_buy", axBuy.sourceKey());
+        assertEquals("Mua đồ AxAuctions (P2P)", axBuy.displayName());
+
+        ResolvedEcon axSell = attr.resolve("seller", 475, "OFFSET", "auctions:axauctions", null, PAID, now + 10);
+        assertEquals(EconFlowKind.P2P_TRANSFER, axSell.kind());
+        assertEquals("p2p:axauctions_sell", axSell.sourceKey());
+
+        ResolvedEcon axCtxOnly = attr.resolve("buyer2", -120, "OFFSET", null, "auctions:axauctions:buy", PAID, now + 20);
+        assertEquals(EconFlowKind.P2P_TRANSFER, axCtxOnly.kind());
+        assertEquals("p2p:axauctions_buy", axCtxOnly.sourceKey());
+
+        ResolvedEcon ledatBuy = attr.resolve("buyer3", -80, "OFFSET", "auctions:ledatauctions", null, PAID, now + 30);
+        assertEquals(EconFlowKind.P2P_TRANSFER, ledatBuy.kind());
+        assertEquals("p2p:ledatauctions_buy", ledatBuy.sourceKey());
+
+        ResolvedEcon tradeRecv = attr.resolve("trader", 300, "OFFSET", "trade:axtrade", null, PAID, now + 40);
+        assertEquals(EconFlowKind.P2P_TRANSFER, tradeRecv.kind());
+        assertEquals("p2p:trade_receive", tradeRecv.sourceKey());
+
+        assertEquals("p2p:axauctions_buy", EconAttribution.normalizeP2pKey("gui:auctionmenuholder_xac_nhan_mua", -100));
+        assertEquals("p2p:axauctions_sell", EconAttribution.normalizeP2pKey("auctions:axauctions:xa_a", 100));
+        assertEquals("p2p:axauctions_buy", EconAttribution.normalizeP2pKey("auctions:purchase", -50));
+        assertNull(EconAttribution.normalizeP2pKey("shop:ledatshop", -50));
+    }
 }

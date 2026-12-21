@@ -39,20 +39,48 @@ public final class AxAuctionsHook implements PluginHook {
 
         int wired = 0;
         if (wirePlayerEvent(ctx, bridge, cl,
-                "com.artillexstudios.axauctions.api.events.AxAuctionsPurchaseEvent", "auctions:purchase")) {
+                "com.artillexstudios.axauctions.api.events.AxAuctionsPurchaseEvent", "auctions:axauctions:buy")) {
             wired++;
         }
         if (wirePlayerEvent(ctx, bridge, cl,
-                "com.artillexstudios.axauctions.api.events.AxAuctionsSellEvent", "auctions:sell")) {
+                "com.artillexstudios.axauctions.api.events.AxAuctionsSellEvent", "auctions:axauctions:sell")) {
             wired++;
         }
         if (wirePreSellBlocked(ctx, bridge, cl)) {
+            wired++;
+        }
+        if (wirePrePurchaseBlocked(ctx, bridge, cl)) {
             wired++;
         }
 
         return wired > 0
                 ? new HookStatus(id(), pluginName(), HookStatus.State.ACTIVE, wired + " auction events", 0L)
                 : new HookStatus(id(), pluginName(), HookStatus.State.FAILED, "no AxAuctions events wired", 0L);
+    }
+
+    private boolean wirePrePurchaseBlocked(HookContext ctx, DynamicEventBridge bridge, ClassLoader cl) {
+        String eventFqn = "com.artillexstudios.axauctions.api.events.AxAuctionsPrePurchaseEvent";
+        Class<?> evClass = DynamicEventBridge.loadClass(cl, eventFqn);
+        MethodHandle getPlayer = DynamicEventBridge.findVirtual(evClass, "getPlayer", Player.class);
+        if (getPlayer == null) {
+            return false;
+        }
+        return bridge.registerEvent(id(), cl, eventFqn, false, ev -> {
+            if (!(ev instanceof Cancellable c) || !c.isCancelled()) {
+                return;
+            }
+            try {
+                Player player = (Player) getPlayer.invoke(ev);
+                ctx.runOnPlayerMain(player, p -> {
+                    ctx.tracking().setPlayerContext(p, "auction:buy_blocked");
+                    ctx.tracking().recordFeature(p, "friction:auction_purchase_blocked", FeatureKind.FRICTION,
+                            FeatureRegistry.defaultDisplayName("friction:auction_purchase_blocked"));
+                    triggers.incrementAndGet();
+                });
+            } catch (Throwable t) {
+                bridge.warnThrottled(id(), t);
+            }
+        });
     }
 
     private boolean wirePreSellBlocked(HookContext ctx, DynamicEventBridge bridge, ClassLoader cl) {

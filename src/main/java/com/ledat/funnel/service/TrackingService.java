@@ -75,7 +75,14 @@ public final class TrackingService {
     public static final long FIFTEEN_MINUTES_SECONDS = 900L;
     public static final long SPAWN_IDLE_THRESHOLD_SECONDS = 30L;
     public static final long ONBOARD_STEP_STALL_SECONDS = 45L;
+    public static final long ONBOARD_STEP_STALL_MAX_SECONDS = 600L;
+    public static final long TUTORIAL_FAST_STEP_SECONDS = 25L;
+    public static final long TUTORIAL_MED_STEP_SECONDS = 90L;
+    public static final long WORLD_BOUNCE_MIN_SECONDS = 4L;
     private static final long PDC_ROUTINE_FLUSH_SECONDS = 60L;
+    private static final Set<String> NON_ACTION_WORLD_CMDS = Set.of(
+            "spawn", "hub", "lobby", "back", "home", "is", "island", "warp", "tpa", "tp", "tpaccept", "sethome"
+    );
 
     public record PdcInspectSnapshot(
             String playerName,
@@ -162,6 +169,12 @@ public final class TrackingService {
         long tutorialCompletedEpochSec;
         String currentWorldName;
         long currentWorldEnterEpochSec;
+        boolean actedInCurrentWorld;
+        boolean diedInCurrentWorld;
+        final Set<String> recordedBounceWorlds = new HashSet<>();
+        final Map<String, Long> funnelStepEnteredEpoch = new HashMap<>();
+        final Set<String> recordedStalledSteps = new HashSet<>();
+        final Set<String> recordedStepBlocks = new HashSet<>();
         volatile boolean chattedThisSession;
         volatile boolean clientBrandRecorded;
         volatile String clientBrand = "";
@@ -258,6 +271,7 @@ public final class TrackingService {
     private volatile HookManager hookManager;
     private volatile FoliaBridge foliaBridge = FoliaBridge.noop();
     private volatile Predicate<UUID> fakePlayerPredicate;
+    private final CopyOnWriteArrayList<Predicate<Player>> fakePlayerPredicates = new CopyOnWriteArrayList<>();
     private volatile Predicate<Player> bedrockPredicate;
     private volatile java.util.function.Function<UUID, Long> pointsBalanceSupplier;
 
@@ -308,6 +322,17 @@ public final class TrackingService {
 
     public void setFakePlayerPredicate(Predicate<UUID> fakePlayerPredicate) {
         this.fakePlayerPredicate = fakePlayerPredicate;
+    }
+
+    public void addFakePlayerPredicate(Predicate<Player> predicate) {
+        if (predicate != null) {
+            this.fakePlayerPredicates.add(predicate);
+        }
+    }
+
+    public void clearFakePlayerPredicates() {
+        this.fakePlayerPredicates.clear();
+        this.fakePlayerPredicate = null;
     }
 
     public void setBedrockPredicate(Predicate<Player> bedrockPredicate) {
@@ -390,11 +415,29 @@ public final class TrackingService {
         if (fakeCheck != null && fakeCheck.test(player.getUniqueId())) {
             return true;
         }
+        for (Predicate<Player> check : fakePlayerPredicates) {
+            try {
+                if (check.test(player)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
         CompiledConfig cfg = config;
         if (player.hasPermission(cfg.excludePermission())) {
             return true;
         }
         return cfg.excludeNpcMetadata() && player.hasMetadata("NPC");
+    }
+
+    private void evictLateDetectedBot(Player player) {
+        if (player == null) {
+            return;
+        }
+        SessionState removed = sessions.remove(player.getUniqueId());
+        if (removed != null && removed.playerNameLower != null) {
+            nameToUuid.remove(removed.playerNameLower, player.getUniqueId());
+        }
     }
 
     public void handleJoin(Player player, boolean adoptedOnReload) {
@@ -582,6 +625,10 @@ public final class TrackingService {
     }
 
     public void handleQuit(Player player, PlayerQuitEvent.QuitReason quitReason) {
+        if (isExempt(player)) {
+            evictLateDetectedBot(player);
+            return;
+        }
         SessionState session = sessions.get(player.getUniqueId());
         if (session == null) {
             return;
@@ -597,7 +644,7 @@ public final class TrackingService {
         long sessionSecs = Math.max(0L, now - session.joinEpochSec);
 
         recordActiveMinutesIfDue(cfg, session, today, now, true);
-        checkWorldBounce(player, session, cfg, now, true);
+        checkWorldBounce(player, session, cfg, now, true, sessionSecs);
 
         boolean kickedOrTimeout = quitReason == PlayerQuitEvent.QuitReason.KICKED
                 || quitReason == PlayerQuitEvent.QuitReason.TIMED_OUT
@@ -818,9 +865,11 @@ public final class TrackingService {
             return;
         }
         long now = Instant.now().getEpochSecond();
-        checkWorldBounce(player, session, config, now, false);
+        checkWorldBounce(player, session, config, now, false, Math.max(0L, now - session.joinEpochSec));
         session.currentWorldName = newWorldName != null ? newWorldName : "";
         session.currentWorldEnterEpochSec = now;
+        session.actedInCurrentWorld = false;
+        session.diedInCurrentWorld = false;
         session.movedFromSpawn = true;
         tagWorldBehavior(player, session, newWorldName);
         triggerByType(player, TriggerType.WORLD_ENTER, newWorldName, null, 0);
@@ -835,6 +884,7 @@ public final class TrackingService {
             return;
         }
         session.engaged = true;
+        session.actedInCurrentWorld = true;
         recordFeature(player, "milestone:first_craft", FeatureKind.ADOPTION,
                 FeatureRegistry.defaultDisplayName("milestone:first_craft"));
         triggerByType(player, TriggerType.CRAFT_ITEM, null, null, 0);
@@ -887,6 +937,7 @@ public final class TrackingService {
             return;
         }
         session.stationarySeconds = 0L;
+        session.actedInCurrentWorld = true;
         if (!session.engaged) {
             session.engaged = true;
         }
@@ -908,6 +959,7 @@ public final class TrackingService {
             return;
         }
         session.stationarySeconds = 0L;
+        session.actedInCurrentWorld = true;
         if (!session.engaged) {
             session.engaged = true;
         }
@@ -930,6 +982,7 @@ public final class TrackingService {
             return;
         }
         session.stationarySeconds = 0L;
+        session.actedInCurrentWorld = true;
         if (!session.engaged) {
             session.engaged = true;
         }
@@ -944,9 +997,14 @@ public final class TrackingService {
     }
 
     public void handlePlayerKill(Player killer, Location victimLocation) {
+        if (isExempt(killer)) {
+            evictLateDetectedBot(killer);
+            return;
+        }
         SessionState session = sessions.get(killer.getUniqueId());
         if (session != null) {
             session.stationarySeconds = 0L;
+            session.actedInCurrentWorld = true;
             session.engaged = true;
             if (!session.pvpCombatRecorded) {
                 session.pvpCombatRecorded = true;
@@ -963,12 +1021,18 @@ public final class TrackingService {
     }
 
     public void handlePlayerDeath(Player victim, boolean byPvp) {
+        if (isExempt(victim)) {
+            evictLateDetectedBot(victim);
+            return;
+        }
         long now = Instant.now().getEpochSecond();
         CompiledConfig cfg = config;
         SessionState session = sessions.get(victim.getUniqueId());
         if (session != null) {
+            session.diedInCurrentWorld = true;
             session.lastDeathEpochSec = now;
             session.lastDeathByPvp = byPvp;
+            recordActiveTutorialStepBlock(victim, session, "death");
             if (session.deathWindowStartEpochSec == 0L || (now - session.deathWindowStartEpochSec) > 300L) {
                 session.deathWindowStartEpochSec = now;
                 session.recentDeathCount = 1;
@@ -1032,6 +1096,7 @@ public final class TrackingService {
         }
         CompiledConfig cfg = config;
         if (unknownCommand) {
+            recordActiveTutorialStepBlock(player, session, "cmd");
             if (cfg.trackUnknownCommands() && !normalized.isBlank() && !cfg.ignoredCommands().contains(normalized)) {
                 String cleanCmd = FeatureRegistry.sanitizeKey(normalized);
                 if (cleanCmd.length() > 20) {
@@ -1048,6 +1113,9 @@ public final class TrackingService {
         }
         if (!cfg.ignoredCommands().contains(normalized)) {
             session.usedMenuOrCmd = true;
+            if (!NON_ACTION_WORLD_CMDS.contains(normalized)) {
+                session.actedInCurrentWorld = true;
+            }
         }
         for (BiConsumer<Player, String> observer : commandObservers) {
             observer.accept(player, normalized);
@@ -1095,6 +1163,7 @@ public final class TrackingService {
         }
         session.usedMenuOrCmd = true;
         session.engaged = true;
+        session.actedInCurrentWorld = true;
         triggerByType(player, TriggerType.NPC_INTERACT, null, npcName == null ? "" : npcName, 0);
         recordFeature(player, "fancynpcs", FeatureKind.ADOPTION, "Tương tác NPC");
         String cleanNpc = (npcName != null && !npcName.isBlank()) ? FeatureRegistry.sanitizeKey(npcName) : "";
@@ -1254,13 +1323,16 @@ public final class TrackingService {
             }
         }
         String fullFunnelName = cfg.fullFunnelName(def.key());
+        boolean isTutFunnel = isTutorialFunnelKey(def.key());
+        long fastCap = isTutFunnel ? TUTORIAL_FAST_STEP_SECONDS : 60L;
+        long medCap = isTutFunnel ? TUTORIAL_MED_STEP_SECONDS : 300L;
         for (int k = tr.fromStep(); k <= tr.toStep(); k++) {
             boolean isTargetStep = (k == tr.toStep());
             boolean recordTimed = isTargetStep && tr.timed();
             int deltaSec = recordTimed ? tr.deltaSeconds() : 0;
-            long fast = (recordTimed && deltaSec <= 60) ? 1L : 0L;
-            long med = (recordTimed && deltaSec > 60 && deltaSec <= 300) ? 1L : 0L;
-            long slow = (recordTimed && deltaSec > 300) ? 1L : 0L;
+            long fast = (recordTimed && deltaSec <= fastCap) ? 1L : 0L;
+            long med = (recordTimed && deltaSec > fastCap && deltaSec <= medCap) ? 1L : 0L;
+            long slow = (recordTimed && deltaSec > medCap) ? 1L : 0L;
             counters.recordFunnelStep(
                     fullFunnelName,
                     tr.cohortDay(),
@@ -1279,7 +1351,8 @@ public final class TrackingService {
             if (tr.updated().completed()) {
                 session.lastStepProgressEpochSec = 0L;
                 session.currentStepStallRecorded = false;
-                if (isTutorialFunnelKey(def.key())) {
+                session.funnelStepEnteredEpoch.remove(def.key());
+                if (isTutFunnel) {
                     session.tutorialCompletedEpochSec = now;
                     session.profileFlags |= PlayerPdcCodec.BIT_TUTORIAL_DONE;
                     recordFeature(player, "tutorial:complete_real", FeatureKind.ADOPTION,
@@ -1290,6 +1363,7 @@ public final class TrackingService {
             } else {
                 session.lastStepProgressEpochSec = now;
                 session.currentStepStallRecorded = false;
+                session.funnelStepEnteredEpoch.put(def.key(), now);
             }
             session.pdcDirty = true;
             flushPdc(player, session, true, now);
@@ -1464,7 +1538,11 @@ public final class TrackingService {
             double currentTps
     ) {
         SessionState session = sessions.get(player.getUniqueId());
-        if (session == null || isExempt(player)) {
+        if (session == null) {
+            return;
+        }
+        if (isExempt(player)) {
+            evictLateDetectedBot(player);
             return;
         }
         CompiledConfig cfg = config;
@@ -1792,6 +1870,7 @@ public final class TrackingService {
         }
         session.usedMenuOrCmd = true;
         session.engaged = true;
+        session.actedInCurrentWorld = true;
         String cleanType = MenuEconCatalog.normalizeMenuType(provider);
         String cleanMenu = sanitizeMenuName(menuName);
         String cleanItem = MenuEconCatalog.stripColors(itemDisplayName);
@@ -1865,6 +1944,7 @@ public final class TrackingService {
         }
         session.usedMenuOrCmd = true;
         session.engaged = true;
+        session.actedInCurrentWorld = true;
         String cleanTitle = MenuEconCatalog.stripColors(guiTitle);
         String cleanItem = MenuEconCatalog.stripColors(itemDisplayName);
         if (cleanTitle.isBlank() && cleanItem.isBlank()) {
@@ -2102,6 +2182,7 @@ public final class TrackingService {
         }
         session.usedMenuOrCmd = true;
         session.engaged = true;
+        session.actedInCurrentWorld = true;
 
         String cleanProvider = FeatureRegistry.sanitizeKey(provider == null || provider.isBlank() ? "menu" : provider);
         String rawMenu = menuName == null ? "" : menuName.trim();
@@ -2735,18 +2816,30 @@ public final class TrackingService {
             SessionState session,
             CompiledConfig cfg,
             long now,
-            boolean quitting
+            boolean quitting,
+            long sessionSecs
     ) {
         String prevWorld = session.currentWorldName;
         if (prevWorld == null || prevWorld.isBlank() || session.currentWorldEnterEpochSec <= 0L) {
             return;
         }
-        if (isHubOrSpawnWorld(prevWorld)) {
+        if (isTransitOrSafeWorld(prevWorld)) {
+            return;
+        }
+        if (session.actedInCurrentWorld || session.diedInCurrentWorld) {
+            return;
+        }
+        if (quitting && sessionSecs > FIFTEEN_MINUTES_SECONDS) {
             return;
         }
         long stayedSec = now - session.currentWorldEnterEpochSec;
-        if (stayedSec >= 1L && stayedSec <= cfg.worldBounceSeconds()) {
+        long maxSec = Math.max(WORLD_BOUNCE_MIN_SECONDS, cfg.worldBounceSeconds());
+        if (stayedSec >= WORLD_BOUNCE_MIN_SECONDS && stayedSec <= maxSec) {
             String cleanWorld = FeatureRegistry.sanitizeKey(prevWorld);
+            String dedupKey = cleanWorld.isEmpty() ? "unknown" : cleanWorld;
+            if (!session.recordedBounceWorlds.add(dedupKey)) {
+                return;
+            }
             String detailedKey = cleanWorld.isEmpty() || "unknown".equals(cleanWorld)
                     ? "friction:world_bounce"
                     : "friction:world_bounce:" + cleanWorld;
@@ -2758,10 +2851,19 @@ public final class TrackingService {
         }
     }
 
-    private static boolean isHubOrSpawnWorld(String worldName) {
-        String low = worldName.toLowerCase(Locale.ROOT);
-        return low.equals("spawn") || low.equals("lobby") || low.equals("hub")
-                || low.equals("world") || low.startsWith("spawn_") || low.startsWith("lobby");
+    static boolean isTransitOrSafeWorld(String worldName) {
+        if (worldName == null || worldName.isBlank()) {
+            return true;
+        }
+        String low = worldName.trim().toLowerCase(Locale.ROOT);
+        if (low.equals("world") || low.equals("spawn") || low.equals("lobby") || low.equals("hub")
+                || low.equals("afk") || low.equals("superiorworld") || low.equals("bskyblock_world")
+                || low.equals("asb_world") || low.equals("plotworld")) {
+            return true;
+        }
+        return low.contains("spawn") || low.contains("lobby") || low.contains("hub")
+                || low.contains("tutorial") || low.contains("island") || low.contains("skyblock")
+                || low.contains("plot") || low.startsWith("afk_") || low.endsWith("_afk");
     }
 
     private void evaluateRobloxOnboardingSignals(Player player, SessionState session, long now) {
@@ -2783,24 +2885,111 @@ public final class TrackingService {
                 setPlayerContext(player, "spawn_idle_30s");
             }
         }
-        if (session.activeFunnelFullName != null
-                && session.activeStep > 0
-                && !session.currentStepStallRecorded
-                && session.lastStepProgressEpochSec > 0L) {
-            long stuckSec = now - session.lastStepProgressEpochSec;
-            if (stuckSec >= ONBOARD_STEP_STALL_SECONDS && stuckSec <= FIVE_MINUTES_SECONDS) {
-                session.currentStepStallRecorded = true;
-                recordFeature(player, "friction:onboard_step_stalled", FeatureKind.FRICTION,
-                        FeatureRegistry.defaultDisplayName("friction:onboard_step_stalled"));
-                String full = session.activeFunnelFullName;
-                int colon = full.indexOf(':');
-                String shortKey = colon >= 0 && colon + 1 < full.length() ? full.substring(colon + 1) : full;
-                String detailKey = FeatureRegistry.sanitizeKey("friction:onboard_stall:" + shortKey + "_b" + session.activeStep);
-                recordFeature(player, detailKey, FeatureKind.FRICTION,
-                        "Kẹt >45s ở Bước " + session.activeStep + " (" + shortKey + ")");
-                setPlayerContext(player, "stalled_" + shortKey + "_b" + session.activeStep);
+        // Per-funnel pending step stall tracking (avoids overwriting timestamps across multiple active funnels)
+        for (Map.Entry<String, FunnelProgress> entry : session.onboardingFunnels.entrySet()) {
+            FunnelProgress fp = entry.getValue();
+            if (fp.completed() || fp.maxStep() <= 0) {
+                continue;
+            }
+            String funnelKey = entry.getKey();
+            FunnelDef def = findFunnel(funnelKey);
+            if (def == null || fp.maxStep() >= def.stepCount()) {
+                continue;
+            }
+            long enteredAt = session.funnelStepEnteredEpoch.getOrDefault(funnelKey, fp.lastStepEpoch());
+            if (enteredAt <= 0L) {
+                continue;
+            }
+            long stuckSec = now - enteredAt;
+            if (stuckSec < ONBOARD_STEP_STALL_SECONDS || stuckSec > ONBOARD_STEP_STALL_MAX_SECONDS) {
+                continue;
+            }
+            int pendingStep = Math.min(def.stepCount(), fp.maxStep() + 1);
+            String stallToken = funnelKey + "#" + pendingStep;
+            if (!session.recordedStalledSteps.add(stallToken)) {
+                continue;
+            }
+            String shortKey = FeatureRegistry.sanitizeKey(funnelKey);
+            String stepLabel = resolveStepDisplayName(def, pendingStep);
+            recordFeature(player, "friction:onboard_step_stalled", FeatureKind.FRICTION,
+                    FeatureRegistry.defaultDisplayName("friction:onboard_step_stalled"));
+            String detailKey = FeatureRegistry.sanitizeKey("friction:onboard_stall:" + shortKey + "_b" + pendingStep);
+            String label = stepLabel.isBlank()
+                    ? "Kẹt >45s ở Bước " + pendingStep + " (" + def.name() + ")"
+                    : "Kẹt >45s ở Bước " + pendingStep + ": " + stepLabel + " (" + def.name() + ")";
+            recordFeature(player, detailKey, FeatureKind.FRICTION, label);
+            setPlayerContext(player, "stalled_" + shortKey + "_b" + pendingStep);
+        }
+    }
+
+    /**
+     * Attributes a specific friction/blocker cause (e.g. {@code away}, {@code death}, {@code cmd})
+     * to a tutorial/onboarding funnel step without inflating storage (deduped once per step+cause+session).
+     */
+    public void recordTutorialStepFriction(Player player, String funnelKey, int step, String cause) {
+        if (player == null || funnelKey == null || funnelKey.isBlank() || step <= 0 || isExempt(player)) {
+            return;
+        }
+        SessionState session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        String cleanCause = FeatureRegistry.sanitizeKey(cause == null || cause.isBlank() ? "block" : cause);
+        String shortKey = FeatureRegistry.sanitizeKey(funnelKey);
+        if (shortKey.length() > 22) {
+            shortKey = shortKey.substring(0, 22);
+        }
+        String token = shortKey + "#" + step + ":" + cleanCause;
+        if (!session.recordedStepBlocks.add(token)) {
+            return;
+        }
+        FunnelDef def = findFunnel(funnelKey);
+        String stepLabel = resolveStepDisplayName(def, step);
+        String causeVi = switch (cleanCause) {
+            case "death" -> "Chết";
+            case "cmd" -> "Gõ lệnh sai";
+            case "away" -> "Đi lạc vùng hướng dẫn";
+            default -> "Vướng mắc";
+        };
+        String key = FeatureRegistry.sanitizeKey("friction:step_block:" + shortKey + "_b" + step + ":" + cleanCause);
+        String funnelLabel = def != null ? def.name() : funnelKey;
+        String metaLabel = stepLabel.isBlank()
+                ? causeVi + " tại Bước " + step + " (" + funnelLabel + ")"
+                : causeVi + " tại Bước " + step + ": " + stepLabel + " (" + funnelLabel + ")";
+        recordFeature(player, key, FeatureKind.FRICTION, metaLabel);
+    }
+
+    private void recordActiveTutorialStepBlock(Player player, SessionState session, String cause) {
+        String bestKey = null;
+        int bestPendingStep = 0;
+        long bestEpoch = -1L;
+        for (Map.Entry<String, FunnelProgress> entry : session.onboardingFunnels.entrySet()) {
+            FunnelProgress fp = entry.getValue();
+            if (fp.completed() || fp.maxStep() <= 0 || !isTutorialFunnelKey(entry.getKey())) {
+                continue;
+            }
+            FunnelDef def = findFunnel(entry.getKey());
+            if (def == null || fp.maxStep() >= def.stepCount()) {
+                continue;
+            }
+            long ep = session.funnelStepEnteredEpoch.getOrDefault(entry.getKey(), fp.lastStepEpoch());
+            if (ep >= bestEpoch) {
+                bestEpoch = ep;
+                bestKey = entry.getKey();
+                bestPendingStep = Math.min(def.stepCount(), fp.maxStep() + 1);
             }
         }
+        if (bestKey != null && bestPendingStep > 0) {
+            recordTutorialStepFriction(player, bestKey, bestPendingStep, cause);
+        }
+    }
+
+    private static String resolveStepDisplayName(FunnelDef def, int step) {
+        if (def == null || step < 1 || step > def.steps().size()) {
+            return "";
+        }
+        String name = def.steps().get(step - 1).name();
+        return name == null ? "" : name.trim();
     }
 
     private void refreshActiveUnfinishedFunnel(SessionState session, CompiledConfig cfg) {
@@ -2808,13 +2997,20 @@ public final class TrackingService {
         int latestStep = 0;
         int latestCohortDay = 0;
         long latestEpoch = -1L;
+        boolean latestIsTut = false;
         for (Map.Entry<String, FunnelProgress> entry : session.onboardingFunnels.entrySet()) {
             FunnelProgress fp = entry.getValue();
-            if (!fp.completed() && fp.maxStep() > 0 && fp.lastStepEpoch() >= latestEpoch) {
-                latestEpoch = fp.lastStepEpoch();
-                latestName = cfg.fullFunnelName(entry.getKey());
-                latestStep = fp.maxStep();
-                latestCohortDay = fp.startDay();
+            if (!fp.completed() && fp.maxStep() > 0) {
+                boolean isTut = isTutorialFunnelKey(entry.getKey());
+                boolean better = (isTut && !latestIsTut)
+                        || (isTut == latestIsTut && fp.lastStepEpoch() >= latestEpoch);
+                if (better) {
+                    latestEpoch = fp.lastStepEpoch();
+                    latestIsTut = isTut;
+                    latestName = cfg.fullFunnelName(entry.getKey());
+                    latestStep = fp.maxStep();
+                    latestCohortDay = fp.startDay();
+                }
             }
         }
         session.activeFunnelFullName = latestName;

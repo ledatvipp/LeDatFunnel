@@ -94,7 +94,7 @@ public final class GenTutorialHook implements PluginHook {
             MethodHandle stepChap = DynamicEventBridge.findVirtual(stepClass, "chapter", int.class);
             MethodHandle chapName = DynamicEventBridge.findVirtual(chapClass, "name", String.class);
 
-            if (!all.isEmpty() && all.size() <= 10 && stepId != null) {
+            if (!all.isEmpty() && all.size() <= 32 && stepId != null) {
                 chapterGrouped = false;
                 for (int i = 0; i < all.size(); i++) {
                     String sid = (String) stepId.invoke(all.get(i));
@@ -171,6 +171,7 @@ public final class GenTutorialHook implements PluginHook {
                 if (away) {
                     ctx.tracking().recordFeature(player, "friction:gentut_away", FeatureKind.FRICTION,
                             "Đi lạc khỏi vùng hướng dẫn GenTutorial");
+                    ctx.tracking().recordTutorialStepFriction(player, FUNNEL_KEY, clampedStep, "away");
                 }
                 if (skipAt > 0L) {
                     ctx.tracking().recordFeature(player, "friction:gentut_skip", FeatureKind.FRICTION,
