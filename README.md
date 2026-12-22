@@ -29,6 +29,75 @@ Analytics nhẹ disk kiểu **Roblox Funnel** cho mạng Paper + **LeDatPlatform
 - `/funnel grafana` — Xuất bộ file cấu hình Grafana (`readonly-user.sql`, `datasource.yml`, `ledatfunnel-dashboard.json`)
 - `/funnel debug` / `/funnel reload`
 
+## Developer API (v2)
+
+`gradlew build` tạo `build/libs/LeDatFunnel-<version>-api.jar` (kèm `-api-sources.jar`), chỉ chứa package `com.ledat.funnel.api`. Thêm vào plugin của bạn, **không shade**:
+
+```kotlin
+compileOnly(files("libs/LeDatFunnel-1.0.0-api.jar"))
+```
+
+Khai báo `softdepend: [LeDatFunnel]` (hoặc `depend`). Tách phần hook ra class riêng và chỉ gọi khi LeDatFunnel có mặt để tránh `NoClassDefFoundError`:
+
+```java
+// onEnable()
+if (getServer().getPluginManager().getPlugin("LeDatFunnel") != null) {
+    FunnelHook.install(this);
+}
+```
+
+```java
+final class FunnelHook implements Listener {
+
+    private static volatile FunnelApi api;
+
+    static void install(Plugin plugin) {
+        // Chạy ngay nếu API đã sẵn sàng, nếu chưa thì chạy khi LeDatFunnel bật xong.
+        FunnelProvider.whenAvailable(plugin, funnel -> {
+            api = funnel;
+            funnel.registerFunnel(plugin, FunnelSpec.builder("dungeon_run")
+                    .name("Dungeon Run")
+                    .type(FunnelType.SESSION)      // ONBOARDING = 1 lần/đời, SESSION = lặp lại
+                    .step("Vào cổng")
+                    .step("Hạ boss")
+                    .step("Nhận thưởng")
+                    .build());
+        });
+        plugin.getServer().getPluginManager().registerEvents(new FunnelHook(), plugin);
+    }
+
+    static void bossKilled(Player player) {
+        FunnelApi funnel = api;
+        if (funnel != null) {
+            funnel.step(player, "dungeon_run", 2);
+        }
+    }
+
+    @EventHandler
+    public void onStep(FunnelStepEvent event) {
+        if (event.isCompleted() && event.getFunnelKey().equals("dungeon_run")) {
+            // người chơi vừa hoàn thành phễu
+        }
+    }
+}
+```
+
+| Nhu cầu | Hàm |
+|---|---|
+| Ghi nhanh, không cần kết quả | `step` · `feature` · `friction` |
+| Cần biết vì sao không được ghi | `trackStep` · `trackFeature` · `trackFriction` · `trackEconomy` → `CompletableFuture<TrackResult>` |
+| Gắn ngữ cảnh cho lý do thoát và nguồn PlayerPoints | `context(player, "pet:upgrade")` |
+| Tự khai báo phễu, không cần sửa `config.yml` | `registerFunnel` · `unregisterFunnel` |
+| Tra cứu | `isTracked` · `funnelKeys` · `stepCount` · `currentStep` · `apiVersion` |
+
+Cần lưu ý:
+
+- **Luồng:** gọi được từ mọi thread (trừ `currentStep`, phải ở thread sở hữu player). Gọi async sẽ được chuyển về đúng thread; gọi trong `PlayerJoinEvent` được ghi ở tick sau. Đừng `join()`/`get()` future trên thread server.
+- **Kết quả:** hàm `track*` không ném lỗi; `TrackResult` cho biết lý do (`UNKNOWN_FUNNEL`, `REJECTED`, `EXEMPT`, `DISABLED`…). Với 3 hàm `boolean`, `true` nghĩa là đã ghi hoặc đã xếp hàng.
+- **Quyền sở hữu key:** mỗi key thuộc plugin đăng ký đầu tiên (`KEY_TAKEN` nếu trùng). Phễu cùng key trong `config.yml` luôn được ưu tiên (`CONFIG_OVERRIDE`).
+- **Giới hạn:** 16 phễu mỗi plugin, 64 phễu qua API toàn server, trong đó tối đa 24 phễu `ONBOARDING`. Không tạo key theo tên người chơi/UUID.
+- **Kinh tế:** giao dịch qua PlayerPoints đã được tự động ghi, gọi thêm `trackEconomy` sẽ bị tính hai lần; hãy dùng `context` để đặt tên nguồn.
+
 ## Build
 
 Đặt 2 file API cục bộ vào `libs/` (`ledat-platform-api-1.0.0.jar` và `TurtleTutorial-api.jar`), rồi chạy với JDK 21:

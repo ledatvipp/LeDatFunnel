@@ -63,6 +63,19 @@ tasks.shadowJar {
     relocate("com.tcoded.folialib", "com.ledat.funnel.libs.folialib")
 }
 
+// Jar nhỏ chỉ chứa com.ledat.funnel.api để plugin khác compileOnly, không kéo theo phần nội bộ.
+val apiJar by tasks.registering(Jar::class) {
+    archiveClassifier.set("api")
+    from(sourceSets.main.get().output) { include("com/ledat/funnel/api/**") }
+    includeEmptyDirs = false
+}
+
+val apiSourcesJar by tasks.registering(Jar::class) {
+    archiveClassifier.set("api-sources")
+    from(sourceSets.main.get().allJava) { include("com/ledat/funnel/api/**") }
+    includeEmptyDirs = false
+}
+
 tasks.build {
-    dependsOn(tasks.shadowJar)
+    dependsOn(tasks.shadowJar, apiJar, apiSourcesJar)
 }

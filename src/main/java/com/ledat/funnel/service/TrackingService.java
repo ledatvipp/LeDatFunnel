@@ -250,6 +250,14 @@ public final class TrackingService {
         }
     }
 
+    /**
+     * Observes steps after they have been counted and persisted.
+     */
+    @FunctionalInterface
+    public interface StepListener {
+        void onStep(Player player, FunnelDef funnel, int fromStep, int toStep);
+    }
+
     public record IndexedStep(String funnelKey, StepDef step) {
     }
 
@@ -266,6 +274,7 @@ public final class TrackingService {
     private final AtomicBoolean corruptionWarned = new AtomicBoolean(false);
     private volatile CompiledConfig config;
     private volatile EnumMap<TriggerType, List<IndexedStep>> triggerIndex = new EnumMap<>(TriggerType.class);
+    private volatile StepListener stepListener;
     private volatile boolean hasBlockBreakTriggers;
     private volatile boolean hasMobKillTriggers;
     private volatile HookManager hookManager;
@@ -363,7 +372,8 @@ public final class TrackingService {
 
     public Map<String, FunnelDef> allKnownFunnels() {
         Map<String, FunnelDef> merged = new LinkedHashMap<>(config.funnels());
-        merged.putAll(dynamicFunnels);
+        // config.yml wins, matching findFunnel()
+        dynamicFunnels.forEach(merged::putIfAbsent);
         return merged;
     }
 
@@ -388,12 +398,45 @@ public final class TrackingService {
         }
     }
 
+    public boolean hasDynamicFunnel(String key) {
+        return dynamicFunnels.containsKey(key);
+    }
+
+    public void unregisterDynamicFunnel(String key) {
+        if (dynamicFunnels.remove(key) != null) {
+            rebuildTriggerIndex();
+        }
+    }
+
+    public boolean hasSession(UUID playerId) {
+        return playerId != null && sessions.containsKey(playerId);
+    }
+
+    /**
+     * Highest step reached in a funnel, or 0. Must be called on the player's owning thread.
+     */
+    public int currentStep(Player player, String funnelKey) {
+        SessionState session = sessions.get(player.getUniqueId());
+        FunnelDef def = findFunnel(funnelKey);
+        if (session == null || def == null) {
+            return 0;
+        }
+        FunnelProgress progress = (def.mode() == FunnelMode.SESSION
+                ? session.sessionFunnels
+                : session.onboardingFunnels).get(def.key());
+        return progress == null ? 0 : progress.maxStep();
+    }
+
+    public void setStepListener(StepListener stepListener) {
+        this.stepListener = stepListener;
+    }
+
     public int triggerStepCount(TriggerType type) {
         List<IndexedStep> list = triggerIndex.get(type);
         return list == null ? 0 : list.size();
     }
 
-    private void rebuildTriggerIndex() {
+    private synchronized void rebuildTriggerIndex() {
         EnumMap<TriggerType, List<IndexedStep>> next = new EnumMap<>(TriggerType.class);
         for (FunnelDef def : allKnownFunnels().values()) {
             for (StepDef step : def.steps()) {
@@ -1368,6 +1411,10 @@ public final class TrackingService {
             session.pdcDirty = true;
             flushPdc(player, session, true, now);
             refreshActiveUnfinishedFunnel(session, cfg);
+        }
+        StepListener listener = this.stepListener;
+        if (listener != null) {
+            listener.onStep(player, def, tr.fromStep(), tr.toStep());
         }
         return true;
     }

@@ -1,9 +1,9 @@
 package com.ledat.funnel;
 
 import com.ledat.funnel.api.FunnelApi;
+import com.ledat.funnel.api.event.FunnelStepEvent;
 import com.ledat.funnel.command.FunnelCommand;
 import com.ledat.funnel.core.Counters;
-import com.ledat.funnel.core.FeatureRegistry;
 import com.ledat.funnel.core.FunnelConfig;
 import com.ledat.funnel.core.FunnelConfig.CompileResult;
 import com.ledat.funnel.core.FunnelConfig.CompiledConfig;
@@ -12,9 +12,10 @@ import com.ledat.funnel.hook.HookManager;
 import com.ledat.funnel.listener.CommandTriggerListener;
 import com.ledat.funnel.listener.GameplayTriggerListener;
 import com.ledat.funnel.listener.SessionListener;
-import com.ledat.funnel.model.FeatureKind;
+import com.ledat.funnel.model.FunnelDef;
 import com.ledat.funnel.service.FlushService;
 import com.ledat.funnel.service.FoliaBridge;
+import com.ledat.funnel.service.FunnelApiImpl;
 import com.ledat.funnel.service.GrafanaExporter;
 import com.ledat.funnel.service.MaintenanceService;
 import com.ledat.funnel.service.ReportService;
@@ -41,7 +42,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * Bootstrap and lifecycle coordinator for LeDatFunnel.
  */
-public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
+public final class LeDatFunnelPlugin extends JavaPlugin {
 
     private static final int CONFIG_VERSION = 7;
 
@@ -54,6 +55,7 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
     private FlushService flushService;
     private MaintenanceService maintenanceService;
     private FunnelMenus funnelMenus;
+    private FunnelApiImpl api;
 
     @Override
     public void onEnable() {
@@ -141,7 +143,9 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         pm.registerEvents(new CommandTriggerListener(trackingService), this);
 
         new FunnelCommand(this, platform, trackingService, flushService, repository, maintenanceService, reportService, funnelMenus, grafanaExporter, hookManager).register();
-        Bukkit.getServicesManager().register(FunnelApi.class, this, this, ServicePriority.Normal);
+        trackingService.setStepListener(LeDatFunnelPlugin::publishStep);
+        api = new FunnelApiImpl(trackingService, foliaBridge, flushService::registerFunnelEntry, getLogger());
+        Bukkit.getServicesManager().register(FunnelApi.class, api, this, ServicePriority.Normal);
 
         // Staggered 2-second sampler slices distribute heatmap/hook CPU evenly across entity threads on Folia & Paper.
         foliaBridge.runTimer(trackingService::tickSamplerSlice, 40L, 40L);
@@ -190,6 +194,10 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         if (platform == null) {
             return;
         }
+        if (api != null) {
+            Bukkit.getServicesManager().unregister(FunnelApi.class, api);
+            api.close();
+        }
         try {
             if (flushService != null) {
                 flushService.markShuttingDown();
@@ -229,35 +237,11 @@ public final class LeDatFunnelPlugin extends JavaPlugin implements FunnelApi {
         platform.database().closePlugin(getName());
     }
 
-    @Override
-    public boolean step(Player player, String funnelKey, int step) {
-        if (trackingService == null || player == null || funnelKey == null) {
-            return false;
+    private static void publishStep(Player player, FunnelDef funnel, int fromStep, int toStep) {
+        if (FunnelStepEvent.getHandlerList().getRegisteredListeners().length == 0) {
+            return;
         }
-        return trackingService.recordStep(player, funnelKey, step, null);
-    }
-
-    @Override
-    public boolean isTracked(String funnelKey) {
-        return trackingService != null && funnelKey != null && trackingService.isTrackedFunnel(funnelKey);
-    }
-
-    @Override
-    public boolean feature(Player player, String featureKey) {
-        if (trackingService == null || player == null || featureKey == null) {
-            return false;
-        }
-        return trackingService.recordFeature(
-                player, featureKey, FeatureKind.ADOPTION, FeatureRegistry.defaultDisplayName(featureKey));
-    }
-
-    @Override
-    public boolean friction(Player player, String frictionKey) {
-        if (trackingService == null || player == null || frictionKey == null) {
-            return false;
-        }
-        String normalized = frictionKey.startsWith("friction:") ? frictionKey : "friction:" + frictionKey;
-        return trackingService.recordFeature(
-                player, normalized, FeatureKind.FRICTION, FeatureRegistry.defaultDisplayName(normalized));
+        Bukkit.getPluginManager().callEvent(new FunnelStepEvent(
+                player, funnel.key(), fromStep, toStep, funnel.stepCount(), !Bukkit.isPrimaryThread()));
     }
 }

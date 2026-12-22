@@ -91,6 +91,25 @@ public final class FlushService {
         return CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new));
     }
 
+    /**
+     * Stores the metadata of a funnel registered at runtime. Before the dictionary is loaded this is a no-op:
+     * initialization and the first flush pick the funnel up.
+     */
+    public void registerFunnelEntry(FunnelDef def) {
+        if (!dictReady.get() || shuttingDown) {
+            return;
+        }
+        ensureDict(
+                FunnelRepository.KIND_FUNNEL,
+                tracking.config().fullFunnelName(def.key()),
+                def.mode().id(),
+                def.stepsMeta()
+        ).exceptionally(error -> {
+            recordFailure(error);
+            return null;
+        });
+    }
+
     public CompletableFuture<Void> registerWorldMapMetadata(List<WorldMapScanner.DictUpsert> entries) {
         if (!dictReady.get() || entries == null || entries.isEmpty()) {
             return CompletableFuture.completedFuture(null);

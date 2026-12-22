@@ -1,6 +1,7 @@
 package com.ledat.funnel.service;
 
 import com.tcoded.folialib.FoliaLib;
+import com.tcoded.folialib.enums.EntityTaskResult;
 import com.tcoded.folialib.impl.PlatformScheduler;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -83,6 +84,22 @@ public final class FoliaBridge {
         } else if (Bukkit.isPrimaryThread()) {
             task.run();
         }
+    }
+
+    /**
+     * Runs {@code task} on the entity's owning thread, or {@code retired} if the entity is gone by then.
+     */
+    public void runAtEntityOrElse(Entity entity, Runnable task, Runnable retired) {
+        if (scheduler == null) {
+            retired.run();
+            return;
+        }
+        scheduler.runAtEntityWithFallback(entity, ignored -> task.run(), retired)
+                .thenAccept(result -> {
+                    if (result != EntityTaskResult.SUCCESS) {
+                        retired.run();
+                    }
+                });
     }
 
     public void runAtEntityLater(Entity entity, Runnable task, long delayTicks) {
